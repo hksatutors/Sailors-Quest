@@ -1,0 +1,662 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { motion } from 'framer-motion';
+import {
+  ArrowLeft,
+  ArrowUp,
+  Crosshair,
+  Eye,
+  EyeOff,
+  Flame,
+  Heart,
+  HelpCircle,
+  Play,
+  RotateCcw,
+  Shield,
+  Snowflake,
+  Volume2,
+  Zap,
+} from 'lucide-react';
+import { apiClient } from '../../api/client';
+import { audioEngine } from '../../audio/audioEngine';
+import { AmbientLightMotes, MissionCutInBanner } from '../../components/AmbientHudFx';
+import { CrystalTumblerSvg } from '../../components/GameProps';
+import { RollingNumber } from '../../components/RollingNumber';
+import {
+  hasSeenModeTutorial,
+  ModeTutorialOverlay,
+} from '../../components/ModeTutorialOverlay';
+import { BossFinisherOverlay } from '../../components/TactileGestures';
+import { getEnemyByMode } from '../../config/assets';
+import { getFullModePack } from '../../config/episodesData';
+import { useGameStore } from '../../stores/useGameStore';
+import type { LoungeCustomerOrder, LoungeEpisode } from '../../types/episodes';
+import { haptics } from '../../utils/haptics';
+
+/**
+ * 方向 F（商業手遊美術強化版）：深夜霓虹神經調配吧檯
+ * - 01 BASE：手繪商業級發光飲劑原畫卡（elixir_cyan / elixir_amber / elixir_berry）
+ * - 02 EFFECT：科幻神經能量注入核心（LED 能量條）
+ * - 03 SPEC：工業冷熱／急件撥動模組（冰塊／熱氣／無糖）
+ * - 每次點選即時觸發發光注液流（Pour Stream）灌入水晶杯；SP 保留中文輔助，JS/HS 全英語沉浸無劇透！
+ */
+export const NeuralLoungeScreen: React.FC = () => {
+  const {
+    user,
+    levelGroup,
+    activeLaunch,
+    activeRun,
+    setView,
+    completeRunCombatNode,
+    recordMissionCompletion,
+    recordEnemyKill,
+    updateCoinsAndExp,
+  } = useGameStore();
+
+  const effectiveLevel = activeLaunch?.sector?.levelGroup || levelGroup || 'JS';
+  const isSP = effectiveLevel === 'SP';
+  const isBoss = Boolean(activeLaunch?.isBossNode);
+  const isRoguelite = Boolean(activeLaunch?.fromRogueliteRun && activeRun);
+
+  const pack = useMemo(() => getFullModePack(effectiveLevel), [effectiveLevel]);
+  const [episode, setEpisode] = useState<LoungeEpisode>(pack.lounge);
+  const orders: LoungeCustomerOrder[] = isBoss ? episode.bossVipOrders : episode.customers;
+  const bossEnemy = useMemo(() => getEnemyByMode('listening', 'boss', 0), []);
+  const attemptResultsRef = useRef<Array<{ qId: string; isCorrect: boolean }>>([]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setEpisode(pack.lounge);
+    if (!user || user.isGuest) return;
+    apiClient
+      .fetchLoungeEpisode(user.studentId, activeLaunch?.moduleFilter || '', false, effectiveLevel)
+      .then((res) => {
+        if (!cancelled) setEpisode(res.episode);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.studentId, user?.isGuest, activeLaunch?.moduleFilter, effectiveLevel, pack.lounge]);
+
+  const [phase, setPhase] = useState<'bar' | 'finisher' | 'summary'>('bar');
+  const [showTutorial, setShowTutorial] = useState(!hasSeenModeTutorial('lounge'));
+  const [idx, setIdx] = useState(0);
+  const [hp, setHp] = useState(isRoguelite && activeRun ? activeRun.hullHp : isSP ? 4 : 3);
+  const [earnedCoins, setEarnedCoins] = useState(0);
+  const [perfectCount, setPerfectCount] = useState(0);
+  const [audioPlaying, setAudioPlaying] = useState(false);
+  const [showSubtitle, setShowSubtitle] = useState(isSP);
+
+  const [shelfTab, setShelfTab] = useState<'BASE' | 'EFFECT' | 'MODIFIER'>('BASE');
+  const [pickedBase, setPickedBase] = useState<string>('');
+  const [pickedEffect, setPickedEffect] = useState<string>('');
+  const [pickedModifier, setPickedModifier] = useState<string>('');
+  const [pourStreamColor, setPourStreamColor] = useState<string | null>(null);
+
+  const [slideY, setSlideY] = useState(0);
+  const slideStartY = useRef<number | null>(null);
+
+  const [outcome, setOutcome] = useState<{ ok: boolean; reply: string; story: string; clue: string } | null>(null);
+  const [unlockedStories, setUnlockedStories] = useState<string[]>([]);
+
+  const currentOrder = orders[idx] || null;
+  const bases = episode.ingredients.filter((i) => i.slot === 'BASE');
+  const effects = episode.ingredients.filter((i) => i.slot === 'EFFECT');
+  const modifiers = episode.ingredients.filter((i) => i.slot === 'MODIFIER');
+
+  const selectedBaseObj = bases.find((b) => b.id === pickedBase);
+  const selectedEffectObj = effects.find((e) => e.id === pickedEffect);
+  const selectedModObj = modifiers.find((m) => m.id === pickedModifier);
+  const isCupReady = Boolean(pickedBase && pickedEffect && pickedModifier);
+
+  const activeShelfItems = shelfTab === 'BASE' ? bases : shelfTab === 'EFFECT' ? effects : modifiers;
+
+  const playOrderVoice = (rate = 1.0) => {
+    if (!currentOrder) return;
+    setAudioPlaying(true);
+    audioEngine.playListeningTrack(
+      currentOrder.audioUrl,
+      currentOrder.dialogue,
+      rate,
+      Boolean(user?.isGuest),
+      () => setAudioPlaying(false)
+    );
+  };
+
+  useEffect(() => {
+    if (phase === 'bar' && currentOrder && !showTutorial) {
+      const t = setTimeout(() => playOrderVoice(1.0), 420);
+      return () => {
+        clearTimeout(t);
+        audioEngine.stopVoice();
+      };
+    }
+  }, [idx, phase, showTutorial]);
+
+  const selectIngredient = (slot: 'BASE' | 'EFFECT' | 'MODIFIER', id: string, colorHex: string) => {
+    haptics.tap();
+    if (id === 'iced_bay5') audioEngine.playSfx('ice_clink');
+    else audioEngine.playSfx('pour_liquid');
+    setPourStreamColor(colorHex);
+    setTimeout(() => setPourStreamColor(null), 420);
+
+    if (slot === 'BASE') {
+      setPickedBase(id);
+      if (!pickedEffect) setShelfTab('EFFECT');
+    } else if (slot === 'EFFECT') {
+      setPickedEffect(id);
+      if (!pickedModifier) setShelfTab('MODIFIER');
+    } else {
+      setPickedModifier(id);
+    }
+  };
+
+  const serveDrink = () => {
+    if (!currentOrder || !isCupReady || outcome) return;
+    audioEngine.stopVoice();
+    audioEngine.playSfx('drink_slide');
+    const ok =
+      pickedBase === currentOrder.requiredBase &&
+      pickedEffect === currentOrder.requiredEffect &&
+      pickedModifier === currentOrder.requiredModifier;
+    attemptResultsRef.current.push({ qId: currentOrder.id, isCorrect: ok });
+
+    if (ok) {
+      haptics.critical();
+      audioEngine.playSfx('clear');
+      const tip = showSubtitle && !isSP ? 22 : 36;
+      setEarnedCoins((c) => c + tip);
+      setPerfectCount((n) => n + 1);
+      setUnlockedStories((prev) => [...prev, currentOrder.happyStoryZh]);
+      setOutcome({
+        ok: true,
+        reply: currentOrder.happyReplyEn,
+        story: currentOrder.happyStoryZh,
+        clue: currentOrder.clueExplainZh,
+      });
+    } else {
+      haptics.warning();
+      audioEngine.playSfx('wrong');
+      setHp((h) => Math.max(1, h - 1));
+      setOutcome({
+        ok: false,
+        reply: currentOrder.failReplyEn,
+        story: currentOrder.clueHighlightEn,
+        clue: currentOrder.clueExplainZh,
+      });
+    }
+  };
+
+  const nextCustomer = () => {
+    haptics.tap();
+    audioEngine.playSfx('next');
+    setPickedBase('');
+    setPickedEffect('');
+    setPickedModifier('');
+    setShelfTab('BASE');
+    setSlideY(0);
+    setOutcome(null);
+
+    if (idx + 1 < orders.length) {
+      setIdx((i) => i + 1);
+    } else if (isBoss) {
+      setPhase('finisher');
+    } else {
+      finishNight(0);
+    }
+  };
+
+  const finishNight = (extraBonus = 0) => {
+    const finalCoins = earnedCoins + extraBonus + (isBoss ? 70 : 35);
+    const finalExp = isBoss ? 240 : 155;
+    const acc = Math.round((perfectCount / Math.max(1, orders.length)) * 100);
+
+    if (isRoguelite && activeLaunch?.nodeId) {
+      updateCoinsAndExp(0, finalExp);
+      completeRunCombatNode(activeLaunch.nodeId, {
+        earnedCoins: finalCoins,
+        remainingHp: hp,
+        isBoss,
+        isElite: Boolean(activeLaunch?.isEliteNode),
+      });
+    } else {
+      updateCoinsAndExp(finalCoins, finalExp);
+    }
+    recordEnemyKill(bossEnemy.id);
+    recordMissionCompletion({
+      sectorId: activeLaunch?.sector?.sectorId,
+      nodeId: activeLaunch?.nodeId,
+      accuracy: acc,
+      isBoss,
+    });
+    if (user && !user.isGuest && attemptResultsRef.current.length > 0) {
+      apiClient
+        .submitMissionResults({
+          studentId: user.studentId,
+          results: attemptResultsRef.current,
+          missionType: 'listening',
+          isGuest: false,
+        })
+        .catch(() => {});
+    }
+    setEarnedCoins(finalCoins);
+    audioEngine.playSfx('clear');
+    setPhase('summary');
+  };
+
+  const renderHardwareIcon = (id: string, colorHex: string) => {
+    const style = { color: colorHex };
+    if (id === 'alert_focus') return <Zap className="w-5 h-5" style={style} />;
+    if (id === 'calm_warm') return <Flame className="w-5 h-5" style={style} />;
+    if (id === 'shield_boost') return <Shield className="w-5 h-5" style={style} />;
+    if (id === 'iced_bay5') return <Snowflake className="w-5 h-5" style={style} />;
+    if (id === 'hot_deck2') return <Flame className="w-5 h-5" style={style} />;
+    return <Crosshair className="w-5 h-5" style={style} />;
+  };
+
+  return (
+    <div className="relative h-full w-full flex flex-col bg-[#0d080c] overflow-hidden">
+      <img
+        src="./scenes/neural_lounge.jpg"
+        alt="Neural Lounge"
+        className={`fixed inset-0 h-full w-full object-cover pointer-events-none ${
+          isBoss ? 'opacity-65 hue-rotate-[280deg] saturate-125' : 'opacity-85'
+        }`}
+      />
+      <div className="fixed inset-0 bg-gradient-to-b from-black/55 via-transparent to-[#090508]/95 pointer-events-none" />
+      <AmbientLightMotes tone={isBoss ? 'crimson' : 'amber'} />
+      <MissionCutInBanner
+        code={isBoss ? 'MIDNIGHT VIP // BOSS' : `NEURAL LOUNGE // ${effectiveLevel}`}
+        title={isBoss ? 'PHANTOM VIP ORDER' : 'RECOVERY BAR SHIFT'}
+        danger={isBoss}
+      />
+      <ModeTutorialOverlay
+        mode="lounge"
+        levelGroup={effectiveLevel}
+        open={showTutorial}
+        onClose={() => setShowTutorial(false)}
+      />
+
+      {phase === 'finisher' && (
+        <BossFinisherOverlay
+          bossName="PHANTOM VIP"
+          bossImg={bossEnemy.imageUrl}
+          onComplete={(bonus) => finishNight(bonus)}
+        />
+      )}
+
+      {/* 極簡吧檯頂條 */}
+      <header className="relative z-30 px-4 pt-3 pb-2 safe-top flex items-center justify-between">
+        <button
+          onClick={() => {
+            audioEngine.stopVoice();
+            setView(isRoguelite ? 'starmap' : 'lobby');
+          }}
+          className="inline-flex items-center gap-1.5 bg-black/60 backdrop-blur-md border border-amber-400/25 px-3 py-1.5 text-xs font-bold text-amber-100 hover:border-amber-400"
+        >
+          <ArrowLeft className="w-3.5 h-3.5" /> LEAVE
+        </button>
+
+        <div className="bg-black/65 backdrop-blur-md border border-amber-400/25 px-3 py-1.5 font-tech text-[10px] tracking-[0.2em] text-amber-300 font-bold">
+          {isBoss ? `PHANTOM VIP // ORDER ${idx + 1}/3` : `LOUNGE // GUEST ${idx + 1}/${orders.length}`}
+        </div>
+
+        <div className="flex items-center gap-2 bg-black/60 backdrop-blur-md border border-amber-400/25 px-3 py-1.5 font-tech text-xs">
+          <span className="flex items-center gap-1 text-rose-400 font-bold">
+            <Heart className="w-3.5 h-3.5 fill-rose-400" /> {hp}
+          </span>
+          <span className="text-amber-300 font-black">
+            <RollingNumber value={earnedCoins} prefix="+" />
+          </span>
+          <button
+            type="button"
+            onClick={() => setShowTutorial(true)}
+            className="text-amber-200 hover:text-white pl-1 border-l border-white/15"
+            aria-label="Tutorial"
+          >
+            <HelpCircle className="w-4 h-4" />
+          </button>
+        </div>
+      </header>
+
+      {/* === 深夜吧檯實景雙層舞台 === */}
+      {phase === 'bar' && currentOrder && (
+        <main className="relative z-20 flex-1 flex flex-col justify-between max-w-2xl w-full mx-auto overflow-hidden">
+          {/* 上半屏：客人大半身立繪 ＋ 劇院語音對話條 */}
+          <div className="relative flex-1 min-h-[200px] flex flex-col justify-end px-3 overflow-hidden">
+            <motion.div
+              key={currentOrder.id}
+              initial={{ opacity: 0, y: 18, scale: 1 }}
+              animate={{
+                opacity: 1,
+                y: 0,
+                scale: outcome?.ok ? 1.06 : outcome?.ok === false ? 0.97 : 1,
+              }}
+              transition={{ duration: 0.35 }}
+              className="pointer-events-none absolute inset-x-0 top-1 bottom-14 flex items-end justify-center"
+            >
+              <img
+                src={currentOrder.portraitUrl}
+                alt={currentOrder.customerNameZh}
+                className={`h-full max-h-[295px] object-contain object-bottom transition-all duration-300 ${
+                  outcome?.ok
+                    ? 'drop-shadow-[0_0_36px_rgba(251,191,36,0.75)] brightness-105'
+                    : outcome?.ok === false
+                    ? 'drop-shadow-[0_0_28px_rgba(244,63,94,0.7)]'
+                    : isBoss
+                    ? 'drop-shadow-[0_0_32px_rgba(192,132,252,0.55)]'
+                    : 'drop-shadow-[0_10px_28px_rgba(0,0,0,0.85)]'
+                }`}
+              />
+            </motion.div>
+
+            <div className="relative z-20 bg-[#120b10]/90 backdrop-blur-xl border-t-2 border-amber-400/70 px-4 py-3 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="bg-amber-400 px-2 py-0.5 font-display text-[10px] font-black text-slate-950 tracking-wider shrink-0">
+                    {isSP ? currentOrder.customerNameZh : currentOrder.customerNameEn}
+                  </span>
+                  <span className="font-tech text-[9px] tracking-[0.16em] text-amber-200/80 truncate">
+                    {currentOrder.orderTag}
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => playOrderVoice(1.0)}
+                    className="bg-amber-400/20 border border-amber-400/70 px-2.5 py-1 text-[10px] font-tech font-black text-amber-200 flex items-center gap-1 hover:bg-amber-400 hover:text-slate-950 transition"
+                  >
+                    <Play className="w-3 h-3" /> {audioPlaying ? 'PLAYING' : '1.0x'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => playOrderVoice(0.82)}
+                    className="border border-white/20 bg-black/50 px-2 py-1 text-[10px] font-tech font-bold text-slate-200 flex items-center gap-1"
+                  >
+                    <RotateCcw className="w-3 h-3" /> 0.82x
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowSubtitle((v) => !v)}
+                    className="border border-white/20 bg-black/50 p-1 text-slate-200"
+                    title="切換字幕"
+                  >
+                    {showSubtitle ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                  </button>
+                </div>
+              </div>
+
+              {showSubtitle ? (
+                <div className="space-y-1 max-h-20 overflow-y-auto pr-1">
+                  {currentOrder.dialogue.map((line, li) => (
+                    <div key={li} className={`${isSP ? 'text-xs' : 'text-[11px]'} leading-relaxed text-amber-50/95`}>
+                      <span className="font-tech text-[9px] text-amber-400 mr-1.5">[{line.role.toUpperCase()}]</span>
+                      {line.text_en}
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="font-tech text-[10px] text-amber-200/70 tracking-wider flex items-center gap-1.5">
+                  <Volume2 className="w-3.5 h-3.5 text-amber-400" />
+                  LISTEN TO ORDER — TAP EYE ICON IF YOU NEED SCRIPT
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* 下半屏：核桃木實體吧檯 ＋ 手繪發光瓶 ＋ 液體注流特效 */}
+          <div className="walnut-counter px-3.5 pt-3 pb-4 safe-bottom space-y-3">
+            {!outcome ? (
+              <>
+                <div className="flex items-center gap-3">
+                  {/* 左側：水晶調酒杯 ＋ 實時注液光束 */}
+                  <div
+                    onPointerDown={(e) => {
+                      if (!isCupReady) return;
+                      e.currentTarget.setPointerCapture(e.pointerId);
+                      slideStartY.current = e.clientY;
+                    }}
+                    onPointerMove={(e) => {
+                      if (!isCupReady || slideStartY.current === null) return;
+                      const dy = Math.min(0, Math.max(-72, e.clientY - slideStartY.current));
+                      setSlideY(dy);
+                      if (dy <= -52) {
+                        slideStartY.current = null;
+                        setSlideY(0);
+                        serveDrink();
+                      }
+                    }}
+                    onPointerUp={() => {
+                      slideStartY.current = null;
+                      setSlideY(0);
+                    }}
+                    style={{ transform: `translateY(${slideY}px)` }}
+                    className={`relative touch-none flex flex-col items-center justify-center px-1 transition-transform ${
+                      isCupReady ? 'cursor-grab active:cursor-grabbing' : ''
+                    }`}
+                  >
+                    <CrystalTumblerSvg
+                      baseColor={selectedBaseObj?.colorHex}
+                      effectColor={selectedEffectObj?.colorHex}
+                      modColor={selectedModObj?.colorHex}
+                      hasIce={pickedModifier === 'iced_bay5'}
+                      isHot={pickedModifier === 'hot_deck2'}
+                      isZeroSugar={pickedModifier === 'zero_sugar'}
+                      pourColor={pourStreamColor}
+                      isShaking={Boolean(pourStreamColor)}
+                    />
+                    {isCupReady && (
+                      <div className="mt-1 flex items-center gap-0.5 font-tech text-[9px] text-amber-300 font-black animate-bounce">
+                        <ArrowUp className="w-3 h-3" /> SLIDE UP
+                      </div>
+                    )}
+                  </div>
+
+                  {/* 右側：精簡三層調酒台（01 手繪原畫瓶 / 02 神經注入核心 / 03 冷熱規格開關） */}
+                  <div className="flex-1 min-w-0 space-y-2">
+                    <div className="grid grid-cols-3 gap-1">
+                      {(
+                        [
+                          { key: 'BASE', label: '01 BASE', filled: Boolean(pickedBase) },
+                          { key: 'EFFECT', label: '02 EFFECT', filled: Boolean(pickedEffect) },
+                          { key: 'MODIFIER', label: '03 SPEC', filled: Boolean(pickedModifier) },
+                        ] as const
+                      ).map((tab) => (
+                        <button
+                          key={tab.key}
+                          type="button"
+                          onClick={() => {
+                            audioEngine.playSfx('ui_tab');
+                            setShelfTab(tab.key);
+                          }}
+                          className={`py-1.5 font-tech text-[10px] font-black border-b-2 transition ${
+                            shelfTab === tab.key
+                              ? 'border-amber-400 bg-amber-400/15 text-amber-200'
+                              : tab.filled
+                              ? 'border-emerald-400/60 bg-black/40 text-emerald-300'
+                              : 'border-white/10 bg-black/35 text-slate-400'
+                          }`}
+                        >
+                          {tab.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    {shelfTab === 'BASE' ? (
+                      /* 01 BASE：3 張高級手繪發光瓶裝原畫卡 */
+                      <div className="grid grid-cols-3 gap-2">
+                        {bases.map((item) => {
+                          const isSelected = pickedBase === item.id;
+                          return (
+                            <button
+                              key={item.id}
+                              type="button"
+                              onClick={() => selectIngredient('BASE', item.id, item.colorHex)}
+                              className={`relative overflow-hidden border-2 bg-[#0b090e] text-left transition active:scale-95 ${
+                                isSelected
+                                  ? 'border-amber-400 shadow-[0_0_20px_rgba(251,191,36,0.4)] -translate-y-0.5'
+                                  : 'border-white/15 hover:border-amber-400/50'
+                              }`}
+                            >
+                              <div className="aspect-square w-full overflow-hidden bg-black relative">
+                                {item.imageUrl ? (
+                                  <img
+                                    src={item.imageUrl}
+                                    alt={item.labelEn}
+                                    onError={(e) => {
+                                      e.currentTarget.style.display = 'none';
+                                    }}
+                                    className="w-full h-full object-cover"
+                                  />
+                                ) : null}
+                                <div
+                                  style={{ background: `radial-gradient(circle at 50% 60%, ${item.colorHex}45, transparent 70%)` }}
+                                  className="pointer-events-none absolute inset-0"
+                                />
+                              </div>
+                              <div className="p-1.5 bg-black/85 border-t border-white/10">
+                                <div className="text-[10px] font-black text-white leading-tight truncate">
+                                  {item.labelEn}
+                                </div>
+                                {isSP && (
+                                  <div className="text-[9px] text-amber-200/75 truncate">{item.labelZh}</div>
+                                )}
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      /* 02 EFFECT & 03 SPEC：科幻工業硬件注入模組開關 */
+                      <div className="space-y-1.5">
+                        {activeShelfItems.map((item) => {
+                          const isSelected =
+                            (shelfTab === 'EFFECT' && pickedEffect === item.id) ||
+                            (shelfTab === 'MODIFIER' && pickedModifier === item.id);
+                          return (
+                            <button
+                              key={item.id}
+                              type="button"
+                              onClick={() => selectIngredient(shelfTab, item.id, item.colorHex)}
+                              className={`w-full px-3 py-2.5 border-l-4 border-y border-r flex items-center gap-3 text-left transition active:scale-[0.98] ${
+                                isSelected
+                                  ? 'bg-amber-400/15 border-r-amber-400/60 border-y-amber-400/40'
+                                  : 'bg-black/55 border-r-white/10 border-y-white/10 hover:bg-black/75'
+                              }`}
+                              style={{ borderLeftColor: item.colorHex }}
+                            >
+                              <div className="w-9 h-9 bg-black/70 border border-white/15 flex items-center justify-center shrink-0">
+                                {renderHardwareIcon(item.id, item.colorHex)}
+                              </div>
+                              <div className="min-w-0 flex-1">
+                                <div className="font-display text-xs font-black text-white tracking-wide truncate">
+                                  {item.labelEn}
+                                </div>
+                                {isSP && (
+                                  <div className="text-[10px] text-amber-100/75 truncate">{item.labelZh}</div>
+                                )}
+                              </div>
+                              <span
+                                className={`w-2.5 h-2.5 rounded-full shrink-0 ${
+                                  isSelected ? 'shadow-[0_0_10px_currentColor]' : 'opacity-25'
+                                }`}
+                                style={{ backgroundColor: item.colorHex, color: item.colorHex }}
+                              />
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={!isCupReady}
+                  onClick={serveDrink}
+                  className="clip-chamfer-sm w-full bg-amber-400 hover:bg-amber-300 py-3 font-display text-xs font-black tracking-[0.22em] text-slate-950 disabled:opacity-30 transition"
+                >
+                  {isCupReady ? 'SERVE DRINK ACROSS COUNTER' : 'SELECT BASE · EFFECT · SPEC'}
+                </button>
+              </>
+            ) : (
+              <motion.div
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                className={`bg-black/75 border-l-4 p-4 space-y-2 ${
+                  outcome.ok ? 'border-emerald-400' : 'border-rose-500'
+                }`}
+              >
+                <div className={`font-tech text-[10px] font-black tracking-[0.2em] ${outcome.ok ? 'text-emerald-300' : 'text-rose-300'}`}>
+                  {outcome.ok ? 'PERFECT POUR // 客人滿意' : 'WRONG RECIPE // 聽漏關鍵細節'}
+                </div>
+                <p className="text-xs italic font-bold text-white">&ldquo;{outcome.reply}&rdquo;</p>
+                <div className="text-xs text-amber-200 leading-relaxed">{outcome.story}</div>
+                <div className="text-[11px] text-slate-300">{outcome.clue}</div>
+                <button
+                  type="button"
+                  onClick={nextCustomer}
+                  className="clip-chamfer-sm w-full bg-amber-400 py-2.5 font-display text-xs font-black text-slate-950 tracking-[0.2em]"
+                >
+                  {idx + 1 < orders.length ? 'NEXT GUEST' : isBoss ? 'EXECUTE FINISHER' : 'CLOSE LOUNGE'}
+                </button>
+              </motion.div>
+            )}
+          </div>
+        </main>
+      )}
+
+      {/* === 打烊結算 === */}
+      {phase === 'summary' && (
+        <main className="relative z-20 flex-1 flex items-center justify-center px-4">
+          <div className="clip-chamfer w-full max-w-md brushed-steel border-t-4 border-amber-400 p-6 text-center space-y-4">
+            <div className="font-tech text-[10px] tracking-[0.26em] text-amber-300 font-bold">
+              LOUNGE SHIFT CLOSED
+            </div>
+            <h2 className="font-display text-2xl font-black text-white">
+              {isBoss ? 'PHANTOM VIP IMPRESSED' : 'ALL GUESTS SERVED'}
+            </h2>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="bg-black/50 border-l-2 border-amber-400 p-3 text-left">
+                <div className="font-tech text-[9px] text-amber-300">TIPS</div>
+                <div className="font-display text-2xl font-black text-amber-300">+{earnedCoins}</div>
+              </div>
+              <div className="bg-black/50 border-l-2 border-pink-400 p-3 text-left">
+                <div className="font-tech text-[9px] text-pink-300">PERFECT</div>
+                <div className="font-display text-2xl font-black text-pink-300">
+                  {perfectCount}/{orders.length}
+                </div>
+              </div>
+            </div>
+
+            {unlockedStories.length > 0 && (
+              <div className="text-left border-t border-white/10 pt-3 space-y-1.5">
+                <div className="font-tech text-[10px] text-amber-300 tracking-wider">UNLOCKED ARCHIVE NOTES</div>
+                {unlockedStories.map((st, i) => (
+                  <div key={i} className="bg-black/45 px-3 py-2 text-xs text-amber-100">
+                    {st}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 gap-2 pt-1">
+              <button
+                onClick={() => setView('starmap')}
+                className="clip-chamfer-sm bg-cyan-400 py-3 font-display text-xs font-black text-slate-950 tracking-wider"
+              >
+                {isRoguelite ? 'CLAIM RELIC' : 'STAR MAP'}
+              </button>
+              <button
+                onClick={() => setView('lobby')}
+                className="border border-white/20 bg-black/50 py-3 font-display text-xs font-bold text-white tracking-wider"
+              >
+                BRIDGE
+              </button>
+            </div>
+          </div>
+        </main>
+      )}
+    </div>
+  );
+};

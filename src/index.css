@@ -1,0 +1,306 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --noah-cyan: #00e5ff;
+    --noah-gold: #f1c40f;
+    --noah-amber: #f59e0b;
+    --noah-red: #ff3366;
+    --noah-green: #2ecc71;
+    --noah-dark: #050a12;
+  }
+
+  html, body, #root {
+    height: 100%;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    background-color: #050a12;
+    color: #f1f5f9;
+    font-family: 'Noto Sans TC', 'Rajdhani', system-ui, sans-serif;
+    -webkit-tap-highlight-color: transparent;
+    user-select: none;
+  }
+}
+
+/* === 專屬品牌字體階層 === */
+.font-display {
+  font-family: 'Orbitron', 'Rajdhani', 'Noto Sans TC', sans-serif;
+}
+.font-tech {
+  font-family: 'JetBrains Mono', monospace;
+}
+.font-dossier {
+  font-family: 'Special Elite', 'Noto Serif TC', Georgia, serif;
+}
+.font-serif-tc {
+  font-family: 'Noto Serif TC', Georgia, serif;
+}
+
+/* === 機能斜切角（徹底告別圓角 AI 卡片味！） === */
+.clip-chamfer {
+  clip-path: polygon(0 0, calc(100% - 16px) 0, 100% 16px, 100% 100%, 16px 100%, 0 calc(100% - 16px));
+}
+.clip-chamfer-sm {
+  clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 10px 100%, 0 calc(100% - 10px));
+}
+.clip-chamfer-tr {
+  clip-path: polygon(0 0, calc(100% - 20px) 0, 100% 20px, 100% 100%, 0 100%);
+}
+.clip-slant-left {
+  clip-path: polygon(14px 0, 100% 0, 100% 100%, 0 100%);
+}
+.clip-slant-right {
+  clip-path: polygon(0 0, 100% 0, calc(100% - 14px) 100%, 0 100%);
+}
+
+/* 工業警示斜紋裝飾 */
+.hazard-stripe {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(241, 196, 15, 0.22),
+    rgba(241, 196, 15, 0.22) 6px,
+    transparent 6px,
+    transparent 12px
+  );
+}
+.hazard-stripe-cyan {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(0, 229, 255, 0.16),
+    rgba(0, 229, 255, 0.16) 5px,
+    transparent 5px,
+    transparent 10px
+  );
+}
+
+/* 細緻全息掃描網格背景 */
+.hud-grid-overlay {
+  background-image:
+    linear-gradient(rgba(0, 229, 255, 0.045) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(0, 229, 255, 0.045) 1px, transparent 1px);
+  background-size: 32px 32px;
+}
+
+/* === 三科極致視覺分家 === */
+
+/* 1. 📡 境外勘察 (Vocab)：終末地工業黑金青機能平板 */
+.world-vocab-bg {
+  background:
+    radial-gradient(circle at 80% 15%, rgba(0, 229, 255, 0.18), transparent 45%),
+    radial-gradient(circle at 15% 85%, rgba(241, 196, 15, 0.1), transparent 45%),
+    #060d18;
+}
+.desk-vocab-surface {
+  background: linear-gradient(165deg, rgba(9, 22, 38, 0.92), rgba(5, 12, 22, 0.97));
+  border-left: 3px solid #00e5ff;
+  border-top: 1px solid rgba(0, 229, 255, 0.35);
+  border-right: 1px solid rgba(255, 255, 255, 0.08);
+  border-bottom: 1px solid rgba(0, 229, 255, 0.22);
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.65);
+}
+
+/* 2. 🏛️ 戰術學院 (Grammar)：明亮普魯士藍 × 幾何工程製圖藍圖紙（完全顛覆深色 AI 框！） */
+.world-grammar-bg {
+  background-color: #0c2340;
+  background-image:
+    linear-gradient(rgba(186, 230, 253, 0.14) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(186, 230, 253, 0.14) 1px, transparent 1px),
+    linear-gradient(rgba(186, 230, 253, 0.05) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(186, 230, 253, 0.05) 1px, transparent 1px);
+  background-size: 80px 80px, 80px 80px, 16px 16px, 16px 16px;
+}
+.desk-grammar-blueprint {
+  background: linear-gradient(175deg, rgba(240, 247, 255, 0.97) 0%, rgba(224, 238, 252, 0.97) 100%);
+  background-image:
+    linear-gradient(rgba(14, 116, 144, 0.08) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(14, 116, 144, 0.08) 1px, transparent 1px);
+  background-size: 20px 20px;
+  color: #0c2340;
+  border: 2px solid #0284c7;
+  box-shadow: 0 18px 45px rgba(2, 18, 42, 0.55), inset 0 0 0 4px rgba(14, 165, 233, 0.14);
+}
+
+/* 3. 💾 記憶終端 (Listening)：復古牛皮紙絕密檔案與暗胡桃木工作檯 */
+.world-listening-bg {
+  background:
+    radial-gradient(circle at 50% 0%, rgba(217, 165, 92, 0.16), transparent 60%),
+    linear-gradient(180deg, #211811 0%, #140e09 100%);
+}
+.desk-listening-paper {
+  background:
+    repeating-linear-gradient(
+      0deg,
+      rgba(120, 82, 42, 0.07) 0px,
+      rgba(120, 82, 42, 0.07) 1px,
+      transparent 1px,
+      transparent 28px
+    ),
+    linear-gradient(170deg, #f3e6cc 0%, #e7d4b1 100%);
+  color: #2b1d12;
+  border: 1px solid #b48a54;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.65), inset 0 0 45px rgba(139, 90, 43, 0.18);
+}
+
+/* 4. 📜 每週機密卷軸 */
+.world-bounty-bg {
+  background:
+    radial-gradient(circle at 15% 15%, rgba(241, 196, 15, 0.14), transparent 45%),
+    linear-gradient(170deg, #161122 0%, #090710 100%);
+}
+.desk-bounty-dossier {
+  background: linear-gradient(170deg, rgba(28, 22, 40, 0.96), rgba(14, 11, 22, 0.98));
+  border-top: 3px solid #f1c40f;
+  border-left: 1px solid rgba(241, 196, 15, 0.35);
+  border-right: 1px solid rgba(241, 196, 15, 0.18);
+  border-bottom: 1px solid rgba(241, 196, 15, 0.25);
+}
+
+/* === 動態微細節 === */
+@keyframes operatorBreathe {
+  0%, 100% { transform: translateY(0px) scale(1); }
+  50% { transform: translateY(-6px) scale(1.015); }
+}
+.animate-breathe {
+  animation: operatorBreathe 4.6s ease-in-out infinite;
+}
+
+@keyframes enemyHover {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-8px); }
+}
+.animate-enemy-hover {
+  animation: enemyHover 2.8s ease-in-out infinite;
+}
+
+@keyframes stampSlam {
+  0% { transform: scale(2.6) rotate(-18deg); opacity: 0; }
+  65% { transform: scale(0.92) rotate(-7deg); opacity: 1; }
+  100% { transform: scale(1) rotate(-8deg); opacity: 1; }
+}
+.animate-stamp-slam {
+  animation: stampSlam 0.26s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes radarSweep {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+.animate-radar-sweep {
+  animation: radarSweep 14s linear infinite;
+}
+
+@keyframes tapeSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+.animate-tape-spin {
+  animation: tapeSpin 2.4s linear infinite;
+}
+
+@keyframes screenShake {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  20% { transform: translate3d(-6px, 3px, 0); }
+  40% { transform: translate3d(6px, -3px, 0); }
+  60% { transform: translate3d(-4px, 2px, 0); }
+  80% { transform: translate3d(4px, -2px, 0); }
+}
+.animate-screen-shake {
+  animation: screenShake 0.32s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+}
+
+@keyframes damageFloat {
+  0% { opacity: 0; transform: translateY(10px) scale(0.75); }
+  20% { opacity: 1; transform: translateY(-6px) scale(1.15); }
+  100% { opacity: 0; transform: translateY(-48px) scale(0.95); }
+}
+.animate-damage-float {
+  animation: damageFloat 0.95s ease-out forwards;
+}
+
+/* === 商業級手遊物理材質與光影層 === */
+.crt-scanlines {
+  background: repeating-linear-gradient(
+    180deg,
+    rgba(0, 229, 255, 0.04) 0px,
+    rgba(0, 229, 255, 0.04) 1px,
+    transparent 1px,
+    transparent 3px
+  );
+}
+
+.paper-dossier-surface {
+  background-color: #f4efe4;
+  background-image:
+    radial-gradient(rgba(120, 96, 68, 0.08) 1px, transparent 0),
+    linear-gradient(175deg, #f7f3ea 0%, #ebe3d2 100%);
+  background-size: 16px 16px, 100% 100%;
+  box-shadow:
+    0 18px 40px rgba(0, 0, 0, 0.65),
+    0 2px 0 #d6cbb6,
+    inset 0 0 28px rgba(139, 108, 66, 0.14);
+}
+
+.brushed-steel {
+  background: linear-gradient(
+    135deg,
+    rgba(30, 41, 59, 0.94) 0%,
+    rgba(15, 23, 42, 0.98) 50%,
+    rgba(24, 34, 52, 0.95) 100%
+  );
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 12px 30px rgba(0, 0, 0, 0.65);
+}
+
+.walnut-counter {
+  background: linear-gradient(180deg, #2d1b12 0%, #1d100a 45%, #120906 100%);
+  box-shadow:
+    inset 0 2px 0 rgba(251, 191, 36, 0.28),
+    0 -14px 36px rgba(0, 0, 0, 0.85);
+}
+
+@keyframes bubbleRise {
+  0% { transform: translateY(14px) scale(0.7); opacity: 0; }
+  30% { opacity: 0.75; }
+  100% { transform: translateY(-48px) scale(1.1); opacity: 0; }
+}
+.animate-bubble-rise {
+  animation: bubbleRise 2.2s ease-in infinite;
+}
+
+@keyframes steamFloat {
+  0% { transform: translateY(6px) scaleX(0.9); opacity: 0; }
+  40% { opacity: 0.55; }
+  100% { transform: translateY(-28px) scaleX(1.25); opacity: 0; }
+}
+.animate-steam-float {
+  animation: steamFloat 2.6s ease-out infinite;
+}
+
+@keyframes scanBeamVertical {
+  0% { transform: translateY(-100%); opacity: 0.25; }
+  50% { opacity: 0.75; }
+  100% { transform: translateY(400%); opacity: 0.15; }
+}
+.animate-scan-beam {
+  animation: scanBeamVertical 3.4s linear infinite;
+}
+
+/* Custom sleek sci-fi scrollbar */
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(0, 229, 255, 0.35);
+}
+
+.safe-top {
+  padding-top: max(10px, env(safe-area-inset-top));
+}
+.safe-bottom {
+  padding-bottom: max(10px, env(safe-area-inset-bottom));
+}
