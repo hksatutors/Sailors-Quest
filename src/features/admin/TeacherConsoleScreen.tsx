@@ -210,6 +210,7 @@ export const TeacherConsoleScreen: React.FC = () => {
   const [generating, setGenerating] = useState(false);
   const [migrateModTag, setMigrateModTag] = useState('');
   const [migrating, setMigrating] = useState(false);
+  const [dedupingGate, setDedupingGate] = useState(false);
 
   // Tab 3: Pre-class report & WhatsApp filters
   const [studentClassFilter, setStudentClassFilter] = useState('ALL');
@@ -486,7 +487,15 @@ export const TeacherConsoleScreen: React.FC = () => {
   const handleMigrateGrammar = async () => {
     setMigrating(true);
     if (isDemo && overview) {
-      const chosen = migrateModTag || 'G_Passive_Voice_JS';
+      const nextPending = overview.availableModules.find(
+        (m) => m.kinds.includes('LEGACY_GRAMMAR') && !m.kinds.includes('V3_GATE')
+      );
+      const chosen = migrateModTag || nextPending?.tag || '';
+      if (!chosen) {
+        setMigrating(false);
+        showToast('全部舊文法模組均已完成遷移，無需重複轉換！');
+        return;
+      }
       setTimeout(() => {
         setOverview({
           ...overview,
@@ -496,6 +505,7 @@ export const TeacherConsoleScreen: React.FC = () => {
               : m
           ),
         });
+        setMigrateModTag('');
         setMigrating(false);
         showToast(`[示範] 舊文法模組 ${chosen} 已升級寫入 7 份 Gate_Reports 檔案！`);
       }, 600);
@@ -504,6 +514,24 @@ export const TeacherConsoleScreen: React.FC = () => {
     const res = await apiClient.adminMigrateGrammarV3(adminPin, migrateModTag);
     setMigrating(false);
     showToast(res.message || (res.success ? '遷移完成' : '遷移失敗'), !res.success);
+    if (res.success) {
+      setMigrateModTag('');
+      await loadLiveOverview(adminPin);
+    }
+  };
+
+  const handleDedupeGateReports = async () => {
+    setDedupingGate(true);
+    if (isDemo) {
+      setTimeout(() => {
+        setDedupingGate(false);
+        showToast('[示範] Gate_Reports 已清理重複遷移紀錄，每個模組保留最新 7 份檔案！');
+      }, 450);
+      return;
+    }
+    const res = await apiClient.adminDedupeGateReports(adminPin);
+    setDedupingGate(false);
+    showToast(res.message || '清理完成', !res.success);
     if (res.success) await loadLiveOverview(adminPin);
   };
 
@@ -582,6 +610,11 @@ export const TeacherConsoleScreen: React.FC = () => {
   const legacyGrammarModules = useMemo(
     () => (overview?.availableModules || []).filter((m) => m.kinds.includes('LEGACY_GRAMMAR')),
     [overview]
+  );
+
+  const pendingLegacyGrammarCount = useMemo(
+    () => legacyGrammarModules.filter((m) => !m.kinds.includes('V3_GATE')).length,
+    [legacyGrammarModules]
   );
 
   const pendingVoucherCount = (overview?.vouchers || []).filter((v) => v.status !== 'REDEEMED').length;
@@ -1174,22 +1207,35 @@ export const TeacherConsoleScreen: React.FC = () => {
                   </div>
 
                   <div className="space-y-1.5">
-                    <div className="font-tech text-[10px] text-slate-400">揀選舊文法模組（留空則自動取最新一批）：</div>
-                    <div className="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto">
-                      {legacyGrammarModules.map((m) => (
-                        <button
-                          key={m.tag}
-                          type="button"
-                          onClick={() => setMigrateModTag((prev) => (prev === m.tag ? '' : m.tag))}
-                          className={`px-2.5 py-1.5 border font-tech text-[11px] font-bold ${
-                            migrateModTag === m.tag
-                              ? 'border-amber-400 bg-amber-400 text-slate-950'
-                              : 'border-white/15 bg-black/50 text-slate-200'
-                          }`}
-                        >
-                          {m.tag} ({m.totalRows})
-                        </button>
-                      ))}
+                    <div className="flex items-center justify-between font-tech text-[10px]">
+                      <span className="text-slate-400">揀選舊文法模組（留空自動轉下一個待遷移）：</span>
+                      <span className="text-amber-300 font-bold">
+                        尚餘 {pendingLegacyGrammarCount} / {legacyGrammarModules.length}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5 max-h-44 overflow-y-auto">
+                      {legacyGrammarModules.map((m) => {
+                        const alreadyDone = m.kinds.includes('V3_GATE');
+                        const selected = migrateModTag === m.tag;
+                        return (
+                          <button
+                            key={m.tag}
+                            type="button"
+                            disabled={alreadyDone}
+                            onClick={() => setMigrateModTag((prev) => (prev === m.tag ? '' : m.tag))}
+                            className={`px-2.5 py-1.5 border font-tech text-[11px] font-bold transition ${
+                              alreadyDone
+                                ? 'border-emerald-500/35 bg-emerald-950/30 text-emerald-300/80 cursor-default'
+                                : selected
+                                ? 'border-amber-400 bg-amber-400 text-slate-950'
+                                : 'border-white/15 bg-black/50 text-slate-200 hover:border-amber-400/60'
+                            }`}
+                          >
+                            {alreadyDone ? '✓ ' : ''}
+                            {m.tag} ({m.totalRows})
+                          </button>
+                        );
+                      })}
                       {legacyGrammarModules.length === 0 && (
                         <div className="text-xs text-slate-500">暫未掃描到舊 Grammar_Pool 模組</div>
                       )}
@@ -1197,14 +1243,31 @@ export const TeacherConsoleScreen: React.FC = () => {
                   </div>
                 </div>
 
-                <button
-                  type="button"
-                  disabled={migrating}
-                  onClick={handleMigrateGrammar}
-                  className="clip-chamfer-sm w-full bg-amber-400 hover:bg-amber-300 py-3 font-display text-xs font-black tracking-[0.16em] text-slate-950 disabled:opacity-45"
-                >
-                  {migrating ? 'MIGRATING...' : `一鍵遷移 ${migrateModTag || '最新舊文法模組'}`}
-                </button>
+                <div className="space-y-2">
+                  <button
+                    type="button"
+                    disabled={migrating || (!migrateModTag && pendingLegacyGrammarCount === 0)}
+                    onClick={handleMigrateGrammar}
+                    className="clip-chamfer-sm w-full bg-amber-400 hover:bg-amber-300 py-3 font-display text-xs font-black tracking-[0.14em] text-slate-950 disabled:opacity-45"
+                  >
+                    {migrating
+                      ? 'MIGRATING...'
+                      : migrateModTag
+                      ? `遷移指定模組：${migrateModTag}`
+                      : pendingLegacyGrammarCount > 0
+                      ? `自動遷移下一個未遷移模組（剩 ${pendingLegacyGrammarCount} 個）`
+                      : '✓ 全部舊文法模組已遷移完成'}
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={dedupingGate}
+                    onClick={handleDedupeGateReports}
+                    className="w-full border border-rose-400/40 bg-rose-500/10 hover:bg-rose-500/20 py-2 font-tech text-[11px] font-bold text-rose-200 disabled:opacity-40 transition"
+                  >
+                    {dedupingGate ? 'CLEANING DUPLICATES...' : '一鍵清理 Gate_Reports 重複遷移紀錄'}
+                  </button>
+                </div>
               </div>
             </div>
           )}

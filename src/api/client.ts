@@ -944,10 +944,24 @@ export const apiClient = {
       message?: string;
       count?: number;
       moduleTag?: string;
+      remainingCount?: number;
+      alreadyMigrated?: boolean;
+      allMigrated?: boolean;
     }>({
       action: 'adminMigrateGrammarV3',
       adminPin,
       moduleTag,
+    });
+  },
+
+  async adminDedupeGateReports(adminPin: string) {
+    return postGas<{
+      success: boolean;
+      message?: string;
+      removedCount?: number;
+    }>({
+      action: 'adminDedupeGateReports',
+      adminPin,
     });
   },
 
