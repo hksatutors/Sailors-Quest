@@ -140,6 +140,7 @@ interface GameStoreState {
 
   loginWithCredentials: (id: string, pin: string, mood: MoodOption) => Promise<boolean>;
   enterGuestDemo: (mood: MoodOption, previewLevel?: LevelGroup) => Promise<void>;
+  completeOnboardingV3: () => Promise<void>;
   logout: () => void;
 
   refreshAllData: () => Promise<void>;
@@ -279,13 +280,15 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     });
 
     await get().refreshAllData();
-    const isBrandNew = (userData.totalMissions || 0) === 0 && !loadLocal<boolean>(`noah2_onboarded_${userData.studentId}`, false);
-    set({ view: isBrandNew ? 'onboarding' : 'lobby' });
+    // 凡於 User_DB 尚未完成 3.0 完整教學（Tutorial_V3_Done !== TRUE）的新舊玩家，一律自動進入 3.0 導覽！
+    const needsTutorialV3 = !userData.tutorialCompleted;
+    set({ view: needsTutorialV3 ? 'onboarding' : 'lobby' });
     return true;
   },
 
   enterGuestDemo: async (mood, previewLevel = 'JS') => {
     audioEngine.playSfx('login_success');
+    const guestDone = loadLocal<boolean>('noah3_tutorial_done_GUEST_DEMO', false);
     const guestUser: UserData = {
       studentId: 'GUEST_DEMO',
       name: '見習艦長 (試玩)',
@@ -298,6 +301,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       totalMissions: 1,
       weeklyMissions: 1,
       mood,
+      tutorialCompleted: guestDone,
       isGuest: true,
     };
     const guestProg = loadLocal<PlayerProgress>('noah2_prog_GUEST_DEMO', {
@@ -317,10 +321,58 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       progress: guestProg,
       activeRun: null,
       vouchers: loadLocal<ShopVoucher[]>('noah2_vouchers_GUEST_DEMO', []),
-      view: loadLocal<boolean>('noah2_onboarded_GUEST_DEMO', false) ? 'lobby' : 'onboarding',
+      view: guestDone ? 'lobby' : 'onboarding',
     });
     const events = await apiClient.fetchLiveEvents(true);
     set({ liveEvents: events });
+  },
+
+  completeOnboardingV3: async () => {
+    const u = get().user;
+    if (!u) return;
+    const wasAlreadyDone = Boolean(u.tutorialCompleted);
+    saveLocal(`noah3_tutorial_done_${u.studentId}`, true);
+
+    if (u.isGuest) {
+      const reward = wasAlreadyDone ? 0 : 150;
+      set({
+        user: {
+          ...u,
+          tutorialCompleted: true,
+          coins: u.coins + reward,
+        },
+        view: 'lobby',
+      });
+      get().showToast(
+        reward > 0
+          ? '🎉 完成 N.O.A.H. 3.0 完整導覽！獲得 +150 CR 新兵補給！'
+          : '⚓ 重溫導覽完成，歡迎返回艦橋！'
+      );
+      return;
+    }
+
+    const res = await apiClient.completeTutorialV3(u.studentId, false);
+    const nextCoins =
+      res.coins !== undefined
+        ? res.coins
+        : u.coins + (!wasAlreadyDone && res.rewardCoins ? res.rewardCoins : 0);
+
+    set({
+      user: {
+        ...u,
+        tutorialCompleted: true,
+        coins: nextCoins,
+      },
+      view: 'lobby',
+    });
+
+    if (res.success && !res.alreadyCompleted && (res.rewardCoins || 0) > 0) {
+      get().showToast(`🎉 已記錄完成 3.0 導覽！獲得 +${res.rewardCoins} CR 補給！`);
+    } else if (res.alreadyCompleted || wasAlreadyDone) {
+      get().showToast('⚓ 重溫導覽完成，歡迎返回艦橋！');
+    } else {
+      get().showToast('⚓ 歡迎正式進駐 N.O.A.H. 3.0 艦橋！');
+    }
   },
 
   logout: () => {

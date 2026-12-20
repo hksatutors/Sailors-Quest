@@ -8,6 +8,7 @@ import {
   Coffee,
   Compass,
   Gift,
+  GraduationCap,
   Headphones,
   LogOut,
   Music,
@@ -624,6 +625,17 @@ export const LobbyScreen: React.FC = () => {
               <div className="text-slate-400">CLASS: <span className="text-cyan-300">{user.class || 'GENERAL'}</span></div>
               <div className="text-slate-400">MODE: <span className="text-amber-300">{user.isGuest ? 'GUEST DEMO' : 'REGISTERED'}</span></div>
             </div>
+
+            <button
+              onClick={() => {
+                audioEngine.playSfx('click');
+                setShowSettingsModal(false);
+                setView('onboarding');
+              }}
+              className="w-full border border-cyan-400/50 bg-cyan-500/15 hover:bg-cyan-500/25 py-2.5 text-xs font-bold text-cyan-200 flex items-center justify-center gap-2 transition"
+            >
+              <GraduationCap className="w-4 h-4 text-cyan-300" /> 重溫 3.0 全功能互動教學導覽
+            </button>
 
             <button
               onClick={() => {

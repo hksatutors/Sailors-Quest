@@ -453,6 +453,38 @@ export const apiClient = {
     });
   },
 
+  async completeTutorialV3(studentId: string, isGuest = false) {
+    if (isGuest) {
+      return {
+        success: true,
+        alreadyCompleted: false,
+        rewardCoins: 150,
+        coins: undefined as number | undefined,
+        message: '已完成 N.O.A.H. 3.0 互動導覽！',
+      };
+    }
+    try {
+      return await postGas<{
+        success: boolean;
+        alreadyCompleted?: boolean;
+        rewardCoins?: number;
+        coins?: number;
+        message?: string;
+      }>({
+        action: 'completeTutorialV3',
+        studentId,
+      });
+    } catch {
+      return {
+        success: false,
+        alreadyCompleted: false,
+        rewardCoins: 0,
+        coins: undefined as number | undefined,
+        message: '暫時未能同步教學狀態至伺服器',
+      };
+    }
+  },
+
   async redeemShopItem(payload: {
     studentId: string;
     itemId: string;

@@ -26,6 +26,7 @@ export interface UserData {
   totalMissions: number;
   weeklyMissions: number;
   mood: MoodOption;
+  tutorialCompleted?: boolean;
   levelData?: RankInfo;
   isGuest?: boolean;
 }
