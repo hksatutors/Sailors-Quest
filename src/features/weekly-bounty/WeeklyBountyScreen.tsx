@@ -61,6 +61,7 @@ export const WeeklyBountyScreen: React.FC = () => {
   const [urcHintOn, setUrcHintOn] = useState(false);
   const [guildUsed, setGuildUsed] = useState(false);
   const [prometheusShield, setPrometheusShield] = useState(false);
+  const [showBriefing, setShowBriefing] = useState(true);
   const [earnedReward, setEarnedReward] = useState<{ coins: number; exp: number } | null>(null);
 
   useEffect(() => {
@@ -166,6 +167,11 @@ export const WeeklyBountyScreen: React.FC = () => {
       updateCoinsAndExp(res.earnedCoins || coins, res.earnedExp || exp);
       setEarnedReward({ coins: res.earnedCoins || coins, exp: res.earnedExp || exp });
       recordMissionCompletion({ accuracy: acc, bountyCleared: true });
+      if (user.isGuest) {
+        try {
+          localStorage.setItem(`noah3_weekly_done_${user.studentId}_${weekKey || caseData.weekKey}`, 'true');
+        } catch {}
+      }
     }
     setTimeout(() => {
       audioEngine.playSfx('clear');
@@ -344,6 +350,13 @@ export const WeeklyBountyScreen: React.FC = () => {
               <div className="flex items-center gap-1 shrink-0">
                 <button
                   type="button"
+                  onClick={() => setShowBriefing((v) => !v)}
+                  className="border border-amber-400/50 bg-amber-400/15 px-2 py-1 font-tech text-[9px] font-bold text-amber-200"
+                >
+                  {showBriefing ? '收起案情' : '案情摘要'}
+                </button>
+                <button
+                  type="button"
                   disabled={urcHintOn}
                   onClick={() => {
                     audioEngine.playSfx('skill_cast');
@@ -374,6 +387,65 @@ export const WeeklyBountyScreen: React.FC = () => {
                   <Shield className="w-3.5 h-3.5" />
                 </button>
               </div>
+            </div>
+
+            {/* 案情背景簡報 ＋ 該幕清晰操作指示（讓學生一眼睇明發生咩事＋要做咩！） */}
+            {showBriefing && caseData.briefingZh && (
+              <div className="bg-[#0d1524]/90 border-l-4 border-amber-400 px-3.5 py-2.5 text-xs text-slate-100 leading-relaxed">
+                <span className="font-tech text-[10px] font-black text-amber-300 mr-2">【案情背景】</span>
+                {caseData.briefingZh}
+              </div>
+            )}
+
+            <div className="bg-cyan-950/55 border border-cyan-400/40 px-3.5 py-2 text-xs text-cyan-100 leading-snug">
+              {act === 1 && (
+                <>
+                  <strong className="text-amber-300 mr-1.5">第一幕目標（現場搜證）：</strong>
+                  點擊下方案發現場中閃動嘅<strong>金色十字標記</strong>，逐一檢查並收齊全部{' '}
+                  <strong>{caseData.hotspots.length} 件生字證物</strong>，收齊後按最底進入第二幕！
+                </>
+              )}
+              {act === 2 && (
+                <>
+                  <strong className="text-amber-300 mr-1.5">第二幕目標（修復黑盒）：</strong>
+                  下面有 {caseData.repairs.length} 份被篡改嘅黑盒日誌——<strong>「劃除贅字」</strong>請直接點擊／橫劃多餘錯字；
+                  <strong>「填補證物」</strong>請揀選第一幕搵到嘅正確生字，全部修復後進入審訊室！
+                </>
+              )}
+              {act === 3 && (
+                <div className="space-y-1">
+                  <div>
+                    <strong className="text-rose-300 mr-1.5">第三幕目標（審訊破案）：</strong>
+                    按順序完成下面步驟，用證物踢爆嫌犯大話！
+                  </div>
+                  <div className="flex flex-wrap gap-1.5 font-tech text-[10px]">
+                    <span className="px-2 py-0.5 bg-black/50 border border-white/15 text-amber-200">
+                      ① 按 PLAY 聽口供
+                    </span>
+                    <span
+                      className={`px-2 py-0.5 border ${
+                        pickedLineId
+                          ? 'border-emerald-400 bg-emerald-500/20 text-emerald-200 font-black'
+                          : 'border-white/15 bg-black/50 text-slate-200'
+                      }`}
+                    >
+                      ② 揀矛盾口供句 {pickedLineId ? '✓' : ''}
+                    </span>
+                    <span
+                      className={`px-2 py-0.5 border ${
+                        pickedEvidenceWord
+                          ? 'border-emerald-400 bg-emerald-500/20 text-emerald-200 font-black'
+                          : 'border-white/15 bg-black/50 text-slate-200'
+                      }`}
+                    >
+                      ③ 揀打臉證物卡 {pickedEvidenceWord ? '✓' : ''}
+                    </span>
+                    <span className="px-2 py-0.5 bg-rose-600/35 border border-rose-400/60 text-rose-200 font-bold">
+                      ④ 拍下 OBJECTION!!
+                    </span>
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* === ACT 1：全幅手繪星港案發現場實景搜證 === */}
@@ -632,9 +704,12 @@ export const WeeklyBountyScreen: React.FC = () => {
                 <button
                   type="button"
                   onClick={handleObjection}
-                  className="clip-chamfer w-full bg-rose-600 hover:bg-rose-500 border-t-2 border-amber-300 py-4 font-display text-sm font-black tracking-[0.26em] text-white shadow-[0_8px_28px_rgba(225,29,72,0.5)] flex items-center justify-center gap-2 active:scale-[0.98] transition"
+                  className={`clip-chamfer w-full bg-rose-600 hover:bg-rose-500 border-t-2 border-amber-300 py-4 font-display text-sm font-black tracking-[0.26em] text-white shadow-[0_8px_28px_rgba(225,29,72,0.5)] flex items-center justify-center gap-2 active:scale-[0.98] transition ${
+                    pickedLineId && pickedEvidenceWord ? 'ring-2 ring-amber-300 animate-pulse' : ''
+                  }`}
                 >
-                  <Gavel className="w-5 h-5 text-amber-300" /> OBJECTION!
+                  <Gavel className="w-5 h-5 text-amber-300" />
+                  {pickedLineId && pickedEvidenceWord ? 'OBJECTION!!（立即拍案破案）' : 'OBJECTION!（請先完成步驟②與③）'}
                 </button>
               </div>
             )}

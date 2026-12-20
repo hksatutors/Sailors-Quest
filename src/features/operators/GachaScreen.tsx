@@ -13,7 +13,17 @@ import { haptics } from '../../utils/haptics';
  * 🎲 幹員招募終端（2.0 開盒儀式版：對齊 SSR 5% / SR 25% / R 70% + 光束色澤預告＋撕開信封動畫）
  */
 export const GachaScreen: React.FC = () => {
-  const { user, setView, setCoinsExact, updateCoinsAndExp, refreshAllData, showToast } = useGameStore();
+  const {
+    user,
+    allOperators,
+    inventory,
+    setView,
+    setCoinsExact,
+    updateCoinsAndExp,
+    applyPulledOperators,
+    refreshAllData,
+    showToast,
+  } = useGameStore();
   const [stage, setStage] = useState<'banner' | 'envelope' | 'reveal'>('banner');
   const [pulling, setPulling] = useState(false);
   const [pulledCards, setPulledCards] = useState<Operator[]>([]);
@@ -37,7 +47,10 @@ export const GachaScreen: React.FC = () => {
     setPulling(true);
     haptics.tap();
     audioEngine.playSfx('dossier_open');
-    const res = await apiClient.recruitOperators(user.studentId, count, Boolean(user.isGuest));
+    const res = await apiClient.recruitOperators(user.studentId, count, Boolean(user.isGuest), {
+      pool: allOperators,
+      inventory,
+    });
     setPulling(false);
 
     if (!res.success) {
@@ -49,9 +62,13 @@ export const GachaScreen: React.FC = () => {
     if (res.remainingCoins !== undefined) setCoinsExact(res.remainingCoins);
     else updateCoinsAndExp(-cost, 0);
 
+    // 即時疊加新幹員與重覆星數到本地 inventory，並背景同步伺服器最新資料！
+    applyPulledOperators(cards);
     setPulledCards(cards);
     setStage('envelope');
-    if (!user.isGuest) refreshAllData();
+    if (!user.isGuest) {
+      refreshAllData().catch(() => {});
+    }
   };
 
   const openEnvelope = () => {
@@ -100,7 +117,7 @@ export const GachaScreen: React.FC = () => {
         </div>
       </header>
 
-      <main className="relative z-10 flex-1 overflow-y-auto px-4 py-4 max-w-xl w-full mx-auto pb-10 flex flex-col justify-center">
+      <main className="relative z-10 flex-1 min-h-0 overflow-y-auto px-4 py-4 max-w-xl w-full mx-auto pb-12 flex flex-col">
         <AnimatePresence mode="wait">
           {stage === 'banner' && (
             <motion.div
@@ -108,7 +125,7 @@ export const GachaScreen: React.FC = () => {
               initial={{ opacity: 0, y: 12 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -12 }}
-              className="space-y-4"
+              className="my-auto space-y-4"
             >
               <div className="clip-chamfer border border-cyan-400/50 overflow-hidden bg-slate-950 shadow-[0_0_40px_rgba(0,229,255,0.2)]">
                 <img src={MEDIA_ASSETS.gachaBanner} alt="Recruit Banner" className="w-full aspect-[3/2] object-cover" />
@@ -156,7 +173,7 @@ export const GachaScreen: React.FC = () => {
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 1.15 }}
               onClick={openEnvelope}
-              className="cursor-pointer flex flex-col items-center justify-center py-10 space-y-5 text-center"
+              className="my-auto cursor-pointer flex flex-col items-center justify-center py-8 space-y-5 text-center"
             >
               <div className="font-tech text-xs tracking-[0.28em] text-cyan-300 animate-pulse">
                 INCOMING OPERATOR DOSSIER // 點擊撕開封條
@@ -197,12 +214,16 @@ export const GachaScreen: React.FC = () => {
             >
               <div className="text-center">
                 <div className="font-tech text-[10px] tracking-[0.25em] text-amber-300 font-bold">
-                  HEADHUNTING RESULT // 招募結算
+                  HEADHUNTING RESULT // 共 {pulledCards.length} 張幹員檔案
                 </div>
                 <h2 className="font-display text-xl font-black text-white">新進幹員報到</h2>
+                <div className="font-tech text-[10px] text-cyan-300 mt-0.5">
+                  新幹員 {pulledCards.filter((c) => c.isNew).length} 名 · 重覆潛能升星{' '}
+                  {pulledCards.filter((c) => !c.isNew).length} 名
+                </div>
               </div>
               <div
-                className={`grid gap-2.5 ${
+                className={`grid gap-2 ${
                   pulledCards.length === 1 ? 'grid-cols-1 max-w-xs mx-auto' : 'grid-cols-2 sm:grid-cols-5'
                 }`}
               >
@@ -211,8 +232,8 @@ export const GachaScreen: React.FC = () => {
                     key={i}
                     initial={{ opacity: 0, rotateY: 90, scale: 0.85 }}
                     animate={{ opacity: 1, rotateY: 0, scale: 1 }}
-                    transition={{ delay: i * 0.07, duration: 0.35 }}
-                    className={`clip-chamfer-sm border-2 p-2 bg-slate-950 text-center ${
+                    transition={{ delay: i * 0.05, duration: 0.3 }}
+                    className={`relative clip-chamfer-sm border-2 p-2 bg-slate-950 text-center ${
                       card.rarity === 'SSR'
                         ? 'border-amber-400 shadow-[0_0_26px_rgba(241,196,15,0.55)]'
                         : card.rarity === 'SR'
@@ -220,13 +241,21 @@ export const GachaScreen: React.FC = () => {
                         : 'border-cyan-500/45'
                     }`}
                   >
+                    <span className="absolute top-1.5 left-1.5 z-10 bg-black/80 px-1.5 py-0.5 font-tech text-[9px] text-slate-300">
+                      #{String(i + 1).padStart(2, '0')}
+                    </span>
                     <img
                       src={card.imageUrl}
                       alt={card.nameZh}
-                      className="w-full h-36 object-cover object-top mb-1.5 bg-slate-900"
+                      className="w-full h-28 sm:h-32 object-cover object-top mb-1.5 bg-slate-900"
                     />
                     <div className="font-tech text-[10px] font-black text-amber-300">
-                      {card.rarity} {card.isNew ? '✨NEW' : ''}
+                      {card.rarity}{' '}
+                      {card.isNew ? (
+                        <span className="text-emerald-300">✨NEW</span>
+                      ) : (
+                        <span className="text-cyan-300">★{card.currentStars || 1} (+1)</span>
+                      )}
                     </div>
                     <div className="text-xs font-black text-white truncate">{card.nameZh}</div>
                   </motion.div>

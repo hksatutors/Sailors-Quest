@@ -13,6 +13,11 @@ import {
 import { apiClient } from '../../api/client';
 import { audioEngine } from '../../audio/audioEngine';
 import { AmbientLightMotes, MissionCutInBanner } from '../../components/AmbientHudFx';
+import {
+  CombatJuiceOverlay,
+  ThreatIntegrityBar,
+  type HitBurstEvent,
+} from '../../components/CombatJuiceFx';
 import { LiveOscilloscope } from '../../components/GameProps';
 import { RollingNumber } from '../../components/RollingNumber';
 import {
@@ -40,6 +45,7 @@ export const RadioOpsScreen: React.FC = () => {
     activeLaunch,
     activeRun,
     setView,
+    launchMission,
     completeRunCombatNode,
     recordMissionCompletion,
     recordEnemyKill,
@@ -50,6 +56,9 @@ export const RadioOpsScreen: React.FC = () => {
   const isSP = effectiveLevel === 'SP';
   const isBoss = Boolean(activeLaunch?.isBossNode);
   const isRoguelite = Boolean(activeLaunch?.fromRogueliteRun && activeRun);
+  const chainCount = activeLaunch?.chainCount || 0;
+  const moodExpMult = user?.mood === '好有鬥志' ? 1.2 : 1.0;
+  const expMult = Number(((activeLaunch?.expBonusMult || 1.0) * (1 + Math.min(3, chainCount) * 0.25) * moodExpMult).toFixed(2));
 
   const pack = useMemo(() => getFullModePack(effectiveLevel), [effectiveLevel]);
   const [episode, setEpisode] = useState<RadioOpEpisode>(pack.radio);
@@ -65,7 +74,11 @@ export const RadioOpsScreen: React.FC = () => {
   const [showTutorial, setShowTutorial] = useState(!hasSeenModeTutorial('radio'));
   const [hp, setHp] = useState(isRoguelite && activeRun ? activeRun.hullHp : isSP ? 4 : 3);
   const [combo, setCombo] = useState(0);
+  const [peakCombo, setPeakCombo] = useState(0);
   const [earnedCoins, setEarnedCoins] = useState(0);
+  const [earnedExp, setEarnedExp] = useState(0);
+  const [hitBurst, setHitBurst] = useState<HitBurstEvent | null>(null);
+  const [showQuickHint, setShowQuickHint] = useState(false);
   const [wrongNotes, setWrongNotes] = useState<Array<{ word: string; hint: string }>>([]);
   const [shake, setShake] = useState(false);
 
@@ -139,8 +152,9 @@ export const RadioOpsScreen: React.FC = () => {
   };
 
   const finishMission = (bonusExtra = 0) => {
-    const finalCoins = earnedCoins + bonusExtra + (isBoss ? 60 : 35);
-    const finalExp = isBoss ? 220 : 140;
+    const finalCoins = earnedCoins + bonusExtra + (isBoss ? 85 : 45);
+    const completionBonusExp = Math.round((isBoss ? 220 : 120) * expMult);
+    const finalExp = earnedExp + completionBonusExp;
     const totalCalls = isBoss ? episode.bossCalls.length : episode.crises.length;
     const acc = Math.max(40, Math.round(((totalCalls - Math.min(totalCalls, wrongNotes.length)) / Math.max(1, totalCalls)) * 100));
 
@@ -173,14 +187,36 @@ export const RadioOpsScreen: React.FC = () => {
             studentId: user.studentId,
             results: resultsArr,
             missionType: 'vocab_basic',
+            resonance: { expMult, coinMult: activeLaunch?.coinBonusMult || 1 },
             isGuest: false,
           })
           .catch(() => {});
       }
     }
     setEarnedCoins(finalCoins);
+    setEarnedExp(finalExp);
     audioEngine.playSfx('clear');
     setPhase('summary');
+  };
+
+  const triggerChainNext = () => {
+    audioEngine.playSfx('boss_alarm');
+    attemptResultsRef.current.clear();
+    setPhase('intel');
+    setWaveIdx(0);
+    setClearedChannels([]);
+    setCombo(0);
+    setPeakCombo(0);
+    setEarnedCoins(0);
+    setEarnedExp(0);
+    setWrongNotes([]);
+    setReplyFlash(null);
+    setShowQuickHint(false);
+    launchMission({
+      ...(activeLaunch || { mode: 'vocab' }),
+      mode: 'vocab',
+      chainCount: chainCount + 1,
+    });
   };
 
   const deployWordToCrisis = (card: RadioWordCard, targetCrisis: RadioCrisisCall | null) => {
@@ -194,11 +230,30 @@ export const RadioOpsScreen: React.FC = () => {
 
     if (isCorrect) {
       setResolving(true);
+      setShowQuickHint(false);
       haptics.critical();
       audioEngine.playSfx('hit_critical');
-      const gain = 24 + combo * 6;
+      if (combo >= 1) audioEngine.playSfx('railgun_fire');
+      const nextCombo = combo + 1;
+      const gain = Math.round((28 + nextCombo * 8) * (activeLaunch?.coinBonusMult || 1));
+      const expGain = Math.round((95 + nextCombo * 20) * expMult);
+      const dmg = 340 + nextCombo * 120;
       setEarnedCoins((c) => c + gain);
-      setCombo((c) => c + 1);
+      setEarnedExp((e) => e + expGain);
+      setCombo(nextCombo);
+      setPeakCombo((p) => Math.max(p, nextCombo));
+      setShake(true);
+      setTimeout(() => setShake(false), 190);
+      setHitBurst({
+        id: Date.now(),
+        headline: nextCombo >= 3 ? 'OVERDRIVE BLAST!!' : isBoss ? 'SIGNAL BREACH!!' : 'DIRECT HIT!',
+        damageText: `-${dmg} DMG`,
+        expGain,
+        coinGain: gain,
+        combo: nextCombo,
+        tone: nextCombo >= 3 ? 'amber' : 'cyan',
+      });
+      setTimeout(() => setHitBurst(null), 540);
       setReplyFlash({ en: targetCrisis.successReplyEn, zh: targetCrisis.successReplyZh, ok: true });
 
       setTimeout(() => {
@@ -220,7 +275,7 @@ export const RadioOpsScreen: React.FC = () => {
         } else {
           finishMission(0);
         }
-      }, 780);
+      }, 480);
     } else {
       haptics.warning();
       audioEngine.playSfx('wrong');
@@ -293,9 +348,10 @@ export const RadioOpsScreen: React.FC = () => {
       <div className="fixed inset-0 bg-gradient-to-t from-[#03070f] via-[#040c18]/55 to-[#03070f]/75 pointer-events-none" />
       <div className="fixed inset-0 crt-scanlines pointer-events-none" />
       <AmbientLightMotes tone={isBoss ? 'crimson' : 'cyan'} />
+      <CombatJuiceOverlay burst={hitBurst} />
       <MissionCutInBanner
-        code={isBoss ? 'EMERGENCY INTERCEPT // BOSS' : `FIELD COMMS // ${effectiveLevel}`}
-        title={isBoss ? 'TRIPLE-CHANNEL MAYDAY' : episode.titleEn}
+        code={isBoss ? `生字領主 BOSS · VOCAB // ${effectiveLevel}` : `生字特訓 VOCAB // ${effectiveLevel}`}
+        title={isBoss ? '三線急電領主（生字）' : episode.titleEn}
         danger={isBoss}
       />
       <ModeTutorialOverlay
@@ -415,6 +471,18 @@ export const RadioOpsScreen: React.FC = () => {
 
       {/* === 階段 2：全屏實景舞台（大幅半身幹員投影 ＋ 底部扇形實體手牌） === */}
       {phase === 'live' && currentCrisis && (
+        <>
+        <ThreatIntegrityBar
+          subjectTag={isBoss ? '生字領主 · VOCAB' : '生字作戰 · VOCAB'}
+          label={isBoss ? `${bossEnemy.name}（三線急電干擾核心）` : `訊號干擾核心 // ${waveIdx + 1}/${episode.crises.length}`}
+          hpPercent={
+            isBoss
+              ? ((episode.bossCalls.length - clearedChannels.length) / Math.max(1, episode.bossCalls.length)) * 100
+              : ((episode.crises.length - waveIdx) / Math.max(1, episode.crises.length)) * 100
+          }
+          danger={isBoss}
+          combo={combo}
+        />
         <main className="relative z-20 flex-1 flex flex-col justify-between overflow-hidden max-w-2xl w-full mx-auto px-3 pb-4 safe-bottom">
           {/* 上半屏：實景全息通話主舞台 */}
           {isBoss ? (
@@ -540,14 +608,21 @@ export const RadioOpsScreen: React.FC = () => {
                       <SignalHigh className="w-3 h-3" /> {currentCrisis.channel} · {currentCrisis.urgencyLabel}
                     </span>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => audioEngine.playWebSpeech(currentCrisis.incomingLineEn.replace(/\[___\]/g, 'blank'), 0.96)}
-                    className="text-cyan-300 hover:text-white p-1"
-                    aria-label="Replay voice"
-                  >
-                    <Volume2 className="w-4 h-4" />
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowQuickHint((v) => !v)}
+                      className="border border-amber-400/45 bg-amber-400/15 px-2 py-0.5 font-tech text-[9px] font-black text-amber-200 hover:bg-amber-400 hover:text-slate-950 transition mr-1"
+                    >
+                      {showQuickHint ? '隱藏線索' : '⚡ 提示'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => audioEngine.playWebSpeech(currentCrisis.incomingLineEn.replace(/\[___\]/g, 'blank'), 0.96)}
+                      className="text-cyan-300 hover:text-white p-1"
+                      aria-label="Replay voice"
+                    >
+                      <Volume2 className="w-4 h-4" />
+                    </button>
                 </div>
 
                 {replyFlash ? (
@@ -577,7 +652,7 @@ export const RadioOpsScreen: React.FC = () => {
                         </React.Fragment>
                       ))}
                     </p>
-                    {isSP && <p className="text-xs text-slate-300/85 mt-1">{currentCrisis.incomingLineZh}</p>}
+                    {(isSP || showQuickHint) && <p className="text-xs text-amber-200/90 mt-1">{currentCrisis.incomingLineZh}</p>}
                   </>
                 )}
               </div>
@@ -640,6 +715,7 @@ export const RadioOpsScreen: React.FC = () => {
             </div>
           )}
         </main>
+        </>
       )}
 
       {/* === 階段 3：黑盒結算 === */}
@@ -647,19 +723,23 @@ export const RadioOpsScreen: React.FC = () => {
         <main className="relative z-20 flex-1 flex items-center justify-center px-4">
           <div className="clip-chamfer w-full max-w-md brushed-steel border-t-4 border-cyan-400 p-6 text-center space-y-4">
             <div className="font-tech text-[10px] tracking-[0.28em] text-emerald-400 font-bold">
-              EXTRACTION CONFIRMED
+              EXTRACTION CONFIRMED // {expMult > 1 ? `EXP BOOST x${expMult}` : 'VOCAB CLEAR'}
             </div>
             <h2 className="font-display text-2xl font-black text-white">
-              {isBoss ? 'BOSS SIGNAL NEUTRALIZED' : 'ALL SQUADS SAFE'}
+              {isBoss ? '生字領主擊破！' : 'ALL SQUADS SAFE'}
             </h2>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-3 gap-2">
               <div className="bg-black/50 border-l-2 border-amber-400 p-3 text-left">
                 <div className="font-tech text-[9px] text-amber-300">CREDITS</div>
-                <div className="font-display text-2xl font-black text-amber-300">+{earnedCoins}</div>
+                <div className="font-display text-xl font-black text-amber-300">+{earnedCoins}</div>
+              </div>
+              <div className="bg-black/50 border-l-2 border-emerald-400 p-3 text-left">
+                <div className="font-tech text-[9px] text-emerald-300">EXP 經驗</div>
+                <div className="font-display text-xl font-black text-emerald-300">+{earnedExp}</div>
               </div>
               <div className="bg-black/50 border-l-2 border-cyan-400 p-3 text-left">
                 <div className="font-tech text-[9px] text-cyan-300">PEAK COMBO</div>
-                <div className="font-display text-2xl font-black text-cyan-300">x{combo}</div>
+                <div className="font-display text-xl font-black text-cyan-300">x{peakCombo}</div>
               </div>
             </div>
 
@@ -673,6 +753,15 @@ export const RadioOpsScreen: React.FC = () => {
                   </div>
                 ))}
               </div>
+            )}
+
+            {!isRoguelite && (
+              <button
+                onClick={triggerChainNext}
+                className="clip-chamfer-sm w-full bg-gradient-to-r from-amber-400 to-orange-400 py-3 font-display text-xs font-black text-slate-950 tracking-wider shadow-[0_0_20px_rgba(251,191,36,0.35)]"
+              >
+                ⚡ 連戰下一場生字作戰（下場 EXP +{Math.min(75, (chainCount + 1) * 25)}%！）
+              </button>
             )}
 
             <div className="grid grid-cols-2 gap-2 pt-1">

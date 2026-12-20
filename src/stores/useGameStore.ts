@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { apiClient } from '../api/client';
 import { audioEngine } from '../audio/audioEngine';
-import { ACHIEVEMENTS_CATALOG, ENEMY_COMPENDIUM } from '../config/assets';
+import { ACHIEVEMENTS_CATALOG, ENEMY_COMPENDIUM, NAVIGATORS } from '../config/assets';
 import { DEMO_OPERATORS, getDemoPack } from '../config/demoData';
 import {
   generateSectorRunMap,
@@ -71,6 +71,8 @@ export interface ActiveMissionLaunch {
   moduleFilter?: string;
   storyIntro?: string;
   coinBonusMult?: number;
+  expBonusMult?: number;
+  chainCount?: number;
   startWithShield?: boolean;
   startWithExtraSp?: number;
   fromRogueliteRun?: boolean;
@@ -157,6 +159,7 @@ interface GameStoreState {
 
   updateCoinsAndExp: (deltaCoins: number, deltaExp: number) => void;
   setCoinsExact: (coins: number) => void;
+  applyPulledOperators: (cards: Operator[]) => void;
   updateSquadPresets: (presets: SquadPresets) => Promise<void>;
   setFeaturedOperator: (cardId: string, skinSlot?: SkinSlot) => void;
   recordEnemyKill: (enemyId: string) => { isFirstKill: boolean; reward: number };
@@ -256,6 +259,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     saveLocal('noah2_nav', next);
     set({ navigatorId: next });
     audioEngine.playNavigatorClip(next, undefined, Boolean(get().user?.isGuest));
+    get().showToast(`已切換副官導航員：${NAVIGATORS[next].nameZh}`);
   },
 
   loginWithCredentials: async (id, pin, mood) => {
@@ -289,13 +293,24 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   enterGuestDemo: async (mood, previewLevel = 'JS') => {
     audioEngine.playSfx('login_success');
     const guestDone = loadLocal<boolean>('noah3_tutorial_done_GUEST_DEMO', false);
+    const savedGuestStats = loadLocal<{ coins: number; totalExp: number; weeklyExp: number }>(
+      'noah3_guest_stats_GUEST_DEMO',
+      { coins: 1200, totalExp: 2600, weeklyExp: 650 }
+    );
+    const savedGuestInv = loadLocal<Operator[]>('noah3_guest_inv_GUEST_DEMO', DEMO_OPERATORS);
+    const savedGuestSquad = loadLocal<SquadPresets>('noah3_guest_squad_GUEST_DEMO', {
+      activeIndex: 1,
+      preset1: savedGuestInv.slice(0, 5).map((o) => o.cardId),
+      preset2: [],
+      preset3: [],
+    });
     const guestUser: UserData = {
       studentId: 'GUEST_DEMO',
       name: '見習艦長 (試玩)',
       class: `DEMO-${previewLevel}`,
-      coins: 1200,
-      totalExp: 2600,
-      weeklyExp: 650,
+      coins: savedGuestStats.coins,
+      totalExp: savedGuestStats.totalExp,
+      weeklyExp: savedGuestStats.weeklyExp,
       totalQuestions: 12,
       weeklyQuestions: 12,
       totalMissions: 1,
@@ -306,7 +321,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     };
     const guestProg = loadLocal<PlayerProgress>('noah2_prog_GUEST_DEMO', {
       ...defaultProgress('GUEST_DEMO'),
-      featuredOperatorId: DEMO_OPERATORS[0].cardId,
+      featuredOperatorId: savedGuestInv[0]?.cardId || DEMO_OPERATORS[0].cardId,
       equippedTitle: '見習潛航艦長',
     });
     const pack = getDemoPack(previewLevel);
@@ -314,8 +329,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       user: guestUser,
       levelGroup: previewLevel,
       allOperators: DEMO_OPERATORS,
-      inventory: DEMO_OPERATORS,
-      squadPresets: { activeIndex: 1, preset1: DEMO_OPERATORS.map((o) => o.cardId), preset2: [], preset3: [] },
+      inventory: savedGuestInv,
+      squadPresets: savedGuestSquad,
       sectors: pack.sectors,
       urgentSummary: { dueTotal: 2, nemesisTotal: 1, urgentCount: 2 },
       progress: guestProg,
@@ -602,25 +617,71 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   updateCoinsAndExp: (deltaCoins, deltaExp) => {
     const u = get().user;
     if (!u) return;
-    set({
-      user: {
-        ...u,
-        coins: Math.max(0, (u.coins || 0) + deltaCoins),
-        totalExp: Math.max(0, (u.totalExp || 0) + deltaExp),
-        weeklyExp: Math.max(0, (u.weeklyExp || 0) + deltaExp),
-      },
-    });
+    const nextUser = {
+      ...u,
+      coins: Math.max(0, (u.coins || 0) + deltaCoins),
+      totalExp: Math.max(0, (u.totalExp || 0) + deltaExp),
+      weeklyExp: Math.max(0, (u.weeklyExp || 0) + deltaExp),
+    };
+    set({ user: nextUser });
+    if (u.isGuest) {
+      saveLocal('noah3_guest_stats_GUEST_DEMO', {
+        coins: nextUser.coins,
+        totalExp: nextUser.totalExp,
+        weeklyExp: nextUser.weeklyExp,
+      });
+    }
   },
 
   setCoinsExact: (coins) => {
     const u = get().user;
     if (!u) return;
-    set({ user: { ...u, coins: Math.max(0, coins) } });
+    const nextUser = { ...u, coins: Math.max(0, coins) };
+    set({ user: nextUser });
+    if (u.isGuest) {
+      saveLocal('noah3_guest_stats_GUEST_DEMO', {
+        coins: nextUser.coins,
+        totalExp: nextUser.totalExp,
+        weeklyExp: nextUser.weeklyExp,
+      });
+    }
+  },
+
+  applyPulledOperators: (cards) => {
+    const u = get().user;
+    const map = new Map<string, Operator>();
+    get().inventory.forEach((op) => map.set(op.cardId, { ...op }));
+    cards.forEach((card) => {
+      const existing = map.get(card.cardId);
+      if (existing) {
+        const nextDup =
+          card.currentStars !== undefined
+            ? Math.max((existing.duplicateCount || 0) + 1, card.currentStars)
+            : (existing.duplicateCount || 0) + 1;
+        map.set(card.cardId, { ...existing, duplicateCount: nextDup, currentStars: nextDup });
+      } else {
+        map.set(card.cardId, {
+          ...card,
+          duplicateCount: card.currentStars || 0,
+          currentStars: card.currentStars || 0,
+          equippedSkin: card.equippedSkin || 'DEFAULT',
+          skinsUnlocked: card.skinsUnlocked || ['DEFAULT'],
+        });
+      }
+    });
+    const nextInv = Array.from(map.values());
+    set({ inventory: nextInv });
+    if (u?.isGuest) {
+      saveLocal('noah3_guest_inv_GUEST_DEMO', nextInv);
+    }
   },
 
   updateSquadPresets: async (presets) => {
     const u = get().user;
     set({ squadPresets: presets });
+    if (u?.isGuest) {
+      saveLocal('noah3_guest_squad_GUEST_DEMO', presets);
+    }
     if (u) await apiClient.saveSquadPresets(u.studentId, presets, Boolean(u.isGuest));
   },
 

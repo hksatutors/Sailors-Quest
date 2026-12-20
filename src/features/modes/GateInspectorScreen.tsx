@@ -12,6 +12,11 @@ import {
 import { apiClient } from '../../api/client';
 import { audioEngine } from '../../audio/audioEngine';
 import { MissionCutInBanner } from '../../components/AmbientHudFx';
+import {
+  CombatJuiceOverlay,
+  ThreatIntegrityBar,
+  type HitBurstEvent,
+} from '../../components/CombatJuiceFx';
 import { AirlockShutterOverlay, TacticalRubberStamp } from '../../components/GameProps';
 import { RollingNumber } from '../../components/RollingNumber';
 import {
@@ -38,6 +43,7 @@ export const GateInspectorScreen: React.FC = () => {
     activeLaunch,
     activeRun,
     setView,
+    launchMission,
     completeRunCombatNode,
     recordMissionCompletion,
     recordEnemyKill,
@@ -48,6 +54,9 @@ export const GateInspectorScreen: React.FC = () => {
   const isSP = effectiveLevel === 'SP';
   const isBoss = Boolean(activeLaunch?.isBossNode);
   const isRoguelite = Boolean(activeLaunch?.fromRogueliteRun && activeRun);
+  const chainCount = activeLaunch?.chainCount || 0;
+  const moodExpMult = user?.mood === '好有鬥志' ? 1.2 : 1.0;
+  const expMult = Number(((activeLaunch?.expBonusMult || 1.0) * (1 + Math.min(3, chainCount) * 0.25) * moodExpMult).toFixed(2));
 
   const pack = useMemo(() => getFullModePack(effectiveLevel), [effectiveLevel]);
   const [episode, setEpisode] = useState<GateEpisode>(pack.gate);
@@ -74,6 +83,9 @@ export const GateInspectorScreen: React.FC = () => {
   const [idx, setIdx] = useState(0);
   const [hp, setHp] = useState(isRoguelite && activeRun ? activeRun.hullHp : isSP ? 4 : 3);
   const [earnedCoins, setEarnedCoins] = useState(0);
+  const [earnedExp, setEarnedExp] = useState(0);
+  const [combo, setCombo] = useState(0);
+  const [hitBurst, setHitBurst] = useState<HitBurstEvent | null>(null);
   const [caughtCount, setCaughtCount] = useState(0);
   const [shake, setShake] = useState(false);
 
@@ -138,9 +150,24 @@ export const GateInspectorScreen: React.FC = () => {
       setTimeout(() => setShake(false), 350);
       haptics.critical();
       audioEngine.playSfx('hit_critical');
-      const bonus = exactFlawTagged ? 38 : 26;
+      audioEngine.playSfx('railgun_fire');
+      const nextCombo = combo + 1;
+      const bonus = Math.round((exactFlawTagged ? 42 : 30) * (activeLaunch?.coinBonusMult || 1));
+      const expGain = Math.round((exactFlawTagged ? 120 : 95) * expMult);
+      setCombo(nextCombo);
       setEarnedCoins((c) => c + bonus);
+      setEarnedExp((e) => e + expGain);
       setCaughtCount((n) => n + 1);
+      setHitBurst({
+        id: Date.now(),
+        headline: exactFlawTagged ? 'DISGUISE SHATTERED!!' : 'IMPOSTOR BUSTED!',
+        damageText: `-${380 + nextCombo * 110} DMG`,
+        expGain,
+        coinGain: bonus,
+        combo: nextCombo,
+        tone: 'rose',
+      });
+      setTimeout(() => setHitBurst(null), 600);
       setFeedbackBanner({
         ok: true,
         title: exactFlawTagged ? `IMPOSTOR CAPTURED // 精準標記破綻 +${bonus} CR` : `IMPOSTOR CAPTURED // 成功攔截 +${bonus} CR`,
@@ -149,17 +176,32 @@ export const GateInspectorScreen: React.FC = () => {
       });
     } else if (!currentCase.isImpostor && decision === 'APPROVE') {
       audioEngine.playSfx('clear');
-      setEarnedCoins((c) => c + 24);
+      const nextCombo = combo + 1;
+      const bonus = Math.round(28 * (activeLaunch?.coinBonusMult || 1));
+      const expGain = Math.round(95 * expMult);
+      setCombo(nextCombo);
+      setEarnedCoins((c) => c + bonus);
+      setEarnedExp((e) => e + expGain);
       setCaughtCount((n) => n + 1);
+      setHitBurst({
+        id: Date.now(),
+        headline: 'CLEARANCE VERIFIED!',
+        expGain,
+        coinGain: bonus,
+        combo: nextCombo,
+        tone: 'emerald',
+      });
+      setTimeout(() => setHitBurst(null), 540);
       setFeedbackBanner({
         ok: true,
-        title: 'CLEARANCE GRANTED // 真幹員安全歸艦 +24 CR',
+        title: `CLEARANCE GRANTED // 真幹員安全歸艦 +${bonus} CR`,
         detail: currentCase.explanationZh,
         reaction: currentCase.approvedReactionEn,
       });
     } else {
       haptics.warning();
       audioEngine.playSfx('wrong');
+      setCombo(0);
       setShake(true);
       setTimeout(() => setShake(false), 350);
       setHp((h) => Math.max(1, h - 1));
@@ -199,8 +241,9 @@ export const GateInspectorScreen: React.FC = () => {
   };
 
   const finishShift = (extraBonus = 0) => {
-    const finalCoins = earnedCoins + extraBonus + (isBoss ? 65 : 30);
-    const finalExp = isBoss ? 230 : 150;
+    const finalCoins = earnedCoins + extraBonus + (isBoss ? 85 : 40);
+    const completionBonusExp = Math.round((isBoss ? 240 : 120) * expMult);
+    const finalExp = earnedExp + completionBonusExp;
     const acc = Math.round((caughtCount / Math.max(1, cases.length)) * 100);
 
     if (isRoguelite && activeLaunch?.nodeId) {
@@ -227,13 +270,37 @@ export const GateInspectorScreen: React.FC = () => {
           studentId: user.studentId,
           results: attemptResultsRef.current,
           missionType: 'grammar',
+          resonance: { expMult, coinMult: activeLaunch?.coinBonusMult || 1 },
           isGuest: false,
         })
         .catch(() => {});
     }
     setEarnedCoins(finalCoins);
+    setEarnedExp(finalExp);
     audioEngine.playSfx('clear');
     setPhase('summary');
+  };
+
+  const triggerChainNext = () => {
+    audioEngine.playSfx('boss_alarm');
+    attemptResultsRef.current = [];
+    setPhase('inspect');
+    setIdx(0);
+    setCombo(0);
+    setEarnedCoins(0);
+    setEarnedExp(0);
+    setCaughtCount(0);
+    setDebriefLog([]);
+    setTaggedWordIdx(null);
+    setVerdictStamp(null);
+    setShutterClosed(false);
+    setRevealedMonster(false);
+    setFeedbackBanner(null);
+    launchMission({
+      ...(activeLaunch || { mode: 'grammar' }),
+      mode: 'grammar',
+      chainCount: chainCount + 1,
+    });
   };
 
   const polyPoints = trail.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
@@ -247,9 +314,10 @@ export const GateInspectorScreen: React.FC = () => {
         className="fixed inset-0 h-full w-full object-cover opacity-80 pointer-events-none"
       />
       <div className="fixed inset-0 bg-gradient-to-b from-black/55 via-transparent to-[#060a10]/95 pointer-events-none" />
+      <CombatJuiceOverlay burst={hitBurst} />
       <MissionCutInBanner
-        code={isBoss ? 'SECURITY ALERT // BOSS' : `CHECKPOINT // ${episode.shiftCode}`}
-        title={isBoss ? 'MASTER DOPPELGANGER' : 'AIRLOCK INSPECTION'}
+        code={isBoss ? `文法領主 BOSS · GRAMMAR // ${effectiveLevel}` : `文法安檢 GRAMMAR // ${episode.shiftCode}`}
+        title={isBoss ? '偽裝對質領主（文法）' : 'AIRLOCK INSPECTION'}
         danger={isBoss}
       />
       <ModeTutorialOverlay
@@ -301,6 +369,14 @@ export const GateInspectorScreen: React.FC = () => {
 
       {/* === 階段 1：上窗防彈玻璃安檢 ｜ 下桌實體檔案紙與橡皮印章 === */}
       {phase === 'inspect' && currentCase && (
+        <>
+        <ThreatIntegrityBar
+          subjectTag={isBoss ? '文法領主 · GRAMMAR' : '文法安檢 · GRAMMAR'}
+          label={isBoss ? `${episode.bossDoppelgangerName}（偽裝護盾剩餘層數）` : `歸艦安檢進度 // 訪客 ${idx + 1}/${cases.length}`}
+          hpPercent={((cases.length - idx - (feedbackBanner ? 0.5 : 0)) / Math.max(1, cases.length)) * 100}
+          danger={isBoss}
+          combo={combo}
+        />
         <main className="relative z-20 flex-1 flex flex-col justify-between max-w-2xl w-full mx-auto px-3 pb-4 safe-bottom overflow-hidden">
           {/* 上半屏：強化防彈觀察窗（大半身立繪站於窗後！） */}
           <div className="relative flex-1 min-h-[210px] max-h-[310px] border-2 border-slate-600/80 bg-black/35 overflow-hidden flex items-end justify-center shadow-[inset_0_0_40px_rgba(0,0,0,0.85)]">
@@ -509,6 +585,7 @@ export const GateInspectorScreen: React.FC = () => {
             )}
           </div>
         </main>
+        </>
       )}
 
       {/* === 階段 2 (Boss)：向下拉動重型紅色氣密閘拉桿 === */}
@@ -567,19 +644,23 @@ export const GateInspectorScreen: React.FC = () => {
         <main className="relative z-20 flex-1 flex items-center justify-center px-4">
           <div className="clip-chamfer w-full max-w-md brushed-steel border-t-4 border-sky-400 p-6 text-center space-y-4">
             <div className="font-tech text-[10px] tracking-[0.26em] text-emerald-400 font-bold">
-              AIRLOCK SECURED
+              AIRLOCK SECURED // {expMult > 1 ? `EXP BOOST x${expMult}` : 'GRAMMAR CLEAR'}
             </div>
             <h2 className="font-display text-2xl font-black text-white">
-              {isBoss ? 'DOPPELGANGER PURGED' : 'SHIFT COMPLETE'}
+              {isBoss ? '文法領主擊破！' : 'SHIFT COMPLETE'}
             </h2>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-3 gap-2">
               <div className="bg-black/50 border-l-2 border-amber-400 p-3 text-left">
                 <div className="font-tech text-[9px] text-amber-300">BOUNTY</div>
-                <div className="font-display text-2xl font-black text-amber-300">+{earnedCoins}</div>
+                <div className="font-display text-xl font-black text-amber-300">+{earnedCoins}</div>
+              </div>
+              <div className="bg-black/50 border-l-2 border-emerald-400 p-3 text-left">
+                <div className="font-tech text-[9px] text-emerald-300">EXP 經驗</div>
+                <div className="font-display text-xl font-black text-emerald-300">+{earnedExp}</div>
               </div>
               <div className="bg-black/50 border-l-2 border-sky-400 p-3 text-left">
                 <div className="font-tech text-[9px] text-sky-300">ACCURACY</div>
-                <div className="font-display text-2xl font-black text-sky-300">
+                <div className="font-display text-xl font-black text-sky-300">
                   {caughtCount}/{cases.length}
                 </div>
               </div>
@@ -595,6 +676,15 @@ export const GateInspectorScreen: React.FC = () => {
                 </div>
               ))}
             </div>
+
+            {!isRoguelite && (
+              <button
+                onClick={triggerChainNext}
+                className="clip-chamfer-sm w-full bg-gradient-to-r from-amber-400 to-orange-400 py-3 font-display text-xs font-black text-slate-950 tracking-wider shadow-[0_0_20px_rgba(251,191,36,0.35)]"
+              >
+                ⚡ 連戰下一班文法安檢（下場 EXP +{Math.min(75, (chainCount + 1) * 25)}%！）
+              </button>
+            )}
 
             <div className="grid grid-cols-2 gap-2 pt-1">
               <button

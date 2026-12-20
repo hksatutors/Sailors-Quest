@@ -164,12 +164,53 @@ export const apiClient = {
     });
   },
 
-  async recruitOperators(studentId: string, pullCount: 1 | 10, isGuest = false) {
+  async recruitOperators(
+    studentId: string,
+    pullCount: 1 | 10,
+    isGuest = false,
+    guestContext?: { pool: Operator[]; inventory: Operator[] }
+  ) {
     if (isGuest) {
+      const pool = guestContext?.pool && guestContext.pool.length > 0 ? guestContext.pool : DEMO_OPERATORS;
+      const ssrList = pool.filter((o) => o.rarity === 'SSR');
+      const srList = pool.filter((o) => o.rarity === 'SR');
+      const rList = pool.filter((o) => o.rarity === 'R');
+      const pickRandom = (arr: Operator[]) =>
+        arr.length > 0 ? arr[Math.floor(Math.random() * arr.length)] : pool[0];
+
+      // 追蹤目前持有與星數，確保同一次十連內重覆抽中都正確疊加！
+      const ownedStars = new Map<string, number>();
+      (guestContext?.inventory || DEMO_OPERATORS).forEach((op) => {
+        ownedStars.set(op.cardId, op.duplicateCount || 0);
+      });
+
       const pulled: Operator[] = [];
+      let hasHighRarity = false;
       for (let i = 0; i < pullCount; i++) {
-        const pick = DEMO_OPERATORS[Math.floor(Math.random() * DEMO_OPERATORS.length)];
-        pulled.push({ ...pick, isNew: i === 0 });
+        const rand = Math.random() * 100;
+        let base: Operator;
+        if (rand < 5 && ssrList.length > 0) {
+          base = pickRandom(ssrList);
+          hasHighRarity = true;
+        } else if (rand < 30 && srList.length > 0) {
+          base = pickRandom(srList);
+          hasHighRarity = true;
+        } else if (pullCount === 10 && i === 9 && !hasHighRarity && (srList.length > 0 || ssrList.length > 0)) {
+          base = pickRandom(srList.length > 0 ? srList : ssrList);
+          hasHighRarity = true;
+        } else {
+          base = pickRandom(rList.length > 0 ? rList : pool);
+        }
+
+        const alreadyOwned = ownedStars.has(base.cardId);
+        if (alreadyOwned) {
+          const nextStars = (ownedStars.get(base.cardId) || 0) + 1;
+          ownedStars.set(base.cardId, nextStars);
+          pulled.push({ ...base, isNew: false, currentStars: nextStars, duplicateCount: nextStars });
+        } else {
+          ownedStars.set(base.cardId, 0);
+          pulled.push({ ...base, isNew: true, currentStars: 0, duplicateCount: 0 });
+        }
       }
       return { success: true, remainingCoins: undefined, pulledCards: pulled };
     }
@@ -446,7 +487,22 @@ export const apiClient = {
   },
 
   async claimDailySupply(studentId: string, isGuest = false) {
-    if (isGuest) return { success: true, alreadyClaimed: false, streak: 1, reward: 100 };
+    if (isGuest) {
+      const todayKey = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Hong_Kong',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }).format(new Date());
+      try {
+        const storageKey = `noah3_daily_claimed_${studentId}`;
+        if (localStorage.getItem(storageKey) === todayKey) {
+          return { success: true, alreadyClaimed: true, streak: 1, reward: 0 };
+        }
+        localStorage.setItem(storageKey, todayKey);
+      } catch {}
+      return { success: true, alreadyClaimed: false, streak: 1, reward: undefined as number | undefined };
+    }
     return postGas<{ success: boolean; alreadyClaimed?: boolean; streak?: number; reward?: number; coins?: number }>({
       action: 'claimDailySupply',
       studentId,
@@ -518,7 +574,16 @@ export const apiClient = {
 
   async redeemPromoCode(studentId: string, code: string, isGuest = false) {
     if (isGuest) {
-      if (code.trim().toUpperCase() === 'NOAH2026' || code.trim().toUpperCase() === 'RESILIENT') {
+      const clean = code.trim().toUpperCase();
+      if (clean === 'NOAH2026' || clean === 'RESILIENT') {
+        const usedKey = `noah3_promo_used_${studentId}`;
+        try {
+          const usedList: string[] = JSON.parse(localStorage.getItem(usedKey) || '[]');
+          if (usedList.includes(clean)) {
+            return { success: false, message: '你已領取過此密令的空投補給！' };
+          }
+          localStorage.setItem(usedKey, JSON.stringify([...usedList, clean]));
+        } catch {}
         return { success: true, rewardCoins: 150, rewardTitle: '先鋒潛航官', description: '示範課堂空投補給' };
       }
       return { success: false, message: '示範模式請試輸入：NOAH2026 或 RESILIENT' };
@@ -807,11 +872,15 @@ export const apiClient = {
       milestoneReached: false,
     };
     if (isGuest || !studentId) {
+      let doneLocally = false;
+      try {
+        doneLocally = localStorage.getItem(`noah3_weekly_done_${studentId}_${fallbackCase.weekKey}`) === 'true';
+      } catch {}
       return {
         success: true,
         weekKey: fallbackCase.weekKey,
         levelGroup: levelGroupHint,
-        completedThisWeek: false,
+        completedThisWeek: doneLocally,
         classCoop: defaultCoop,
         detectiveCase: fallbackCase,
         source: 'LocalPack',

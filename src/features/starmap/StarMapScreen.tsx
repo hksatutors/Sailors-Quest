@@ -154,6 +154,7 @@ export const StarMapScreen: React.FC = () => {
           ? selectedSector.grammarModules[0]
           : selectedSector.listeningModules[0],
       coinBonusMult: run.multiplier * (isElite ? 1.5 : 1.0),
+      expBonusMult: Number((run.multiplier * (isBoss ? 1.5 : isElite ? 1.35 : 1.15)).toFixed(2)),
       startWithShield: run.shields > 0 || run.relics.includes('aegis_plating'),
     });
   };
@@ -224,7 +225,7 @@ export const StarMapScreen: React.FC = () => {
       />
 
       {/* 頂部導航＋扇區標籤＋本局 Roguelite 裝備欄 */}
-      <header className="relative z-20 px-4 pt-3 pb-2 safe-top border-b border-cyan-500/20 bg-black/60 backdrop-blur-md space-y-2">
+      <header className="relative z-20 shrink-0 px-4 pt-3 pb-2 safe-top border-b border-cyan-500/20 bg-black/60 backdrop-blur-md space-y-2">
         <div className="flex items-center justify-between">
           <button
             onClick={() => setView('lobby')}
@@ -337,7 +338,7 @@ export const StarMapScreen: React.FC = () => {
       </header>
 
       {/* 中央：戰爭迷霧雷達星軌圖 ＋ 左側潛航深度尺 */}
-      <main className="relative z-10 flex-1 flex items-center justify-center overflow-hidden px-3 py-2">
+      <main className="relative z-10 flex-1 min-h-0 flex items-center justify-center overflow-hidden px-3 py-2">
         {/* 左側潛航深度刻度尺 */}
         <div className="pointer-events-none absolute left-2 top-3 bottom-3 flex flex-col justify-between items-start font-tech text-[9px] text-cyan-300/65 z-20">
           {['-200M', '-850M', '-1520M', '-2040M'].map((m, i) => (
@@ -466,44 +467,71 @@ export const StarMapScreen: React.FC = () => {
 
       {/* 底部滑出式節點行動列 */}
       {selectedNode && run && run.runStatus === 'active' && (
-        <footer className="relative z-20 px-4 pt-3 pb-4 safe-bottom border-t border-cyan-400/35 bg-[#06101f]/95 backdrop-blur-xl">
+        <footer className="relative z-20 shrink-0 px-4 pt-3 pb-4 safe-bottom border-t border-cyan-400/35 bg-[#06101f]/95 backdrop-blur-xl">
           <div className="max-w-xl mx-auto space-y-2">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <div>
                 <div className="font-tech text-[10px] tracking-[0.2em] text-amber-300 font-bold">
                   {selectedNode.revealed || isNodeReachable(selectedNode)
                     ? `${selectedNode.code} // ${selectedNode.type.toUpperCase()}`
                     : 'FOG OF WAR // 未知領域'}
                 </div>
-                <div className="text-sm font-black text-white">
-                  {selectedNode.revealed || isNodeReachable(selectedNode) ? selectedNode.label : '待聲納掃描解鎖'}
+                <div className="text-sm font-black text-white flex items-center gap-2 flex-wrap">
+                  <span>{selectedNode.revealed || isNodeReachable(selectedNode) ? selectedNode.label : '待聲納掃描解鎖'}</span>
+                  {(selectedNode.revealed || isNodeReachable(selectedNode)) &&
+                    (selectedNode.type === 'combat' || selectedNode.type === 'elite' || selectedNode.type === 'boss') && (
+                      <span className="font-tech text-[10px] px-2 py-0.5 border border-cyan-400/50 bg-cyan-500/15 text-cyan-200">
+                        挑戰範疇：
+                        {(selectedNode.type === 'boss' ? bossMode : selectedNode.mode) === 'vocab'
+                          ? '英文生字 VOCAB'
+                          : (selectedNode.type === 'boss' ? bossMode : selectedNode.mode) === 'grammar'
+                          ? '英文文法 GRAMMAR'
+                          : '英文聆聽 LISTENING'}
+                      </span>
+                    )}
                 </div>
               </div>
               {selectedNode.type === 'elite' && (
-                <span className="bg-rose-500/25 border border-rose-400 px-2 py-0.5 text-[10px] font-tech font-bold text-rose-200">
-                  限時 -20% • 1.5x 賞金＋金遺物
+                <span className="bg-rose-500/25 border border-rose-400 px-2 py-0.5 text-[10px] font-tech font-bold text-rose-200 shrink-0">
+                  1.5x 賞金 • 1.35x EXP
                 </span>
               )}
             </div>
 
             {selectedNode.type === 'boss' && isNodeReachable(selectedNode) && (
-              <div className="grid grid-cols-3 gap-1.5">
-                {(['vocab', 'grammar', 'listening'] as SubjectMode[]).map((m) => {
-                  const blocked = silentCommuteMode && m === 'listening';
-                  return (
-                    <button
-                      key={m}
-                      disabled={blocked}
-                      onClick={() => setBossMode(m)}
-                      className={`py-1.5 text-[11px] font-bold border ${
-                        bossMode === m ? 'border-rose-400 bg-rose-500/25 text-white' : 'border-white/10 bg-black/40 text-slate-400'
-                      } disabled:opacity-30`}
-                    >
-                      {blocked && <Lock className="w-3 h-3 inline mr-1" />}
-                      {m === 'vocab' ? '📻 三線急電領主' : m === 'grammar' ? '🛂 偽裝對質領主' : '🍸 午夜 VIP 領主'}
-                    </button>
-                  );
-                })}
+              <div className="space-y-1">
+                <div className="font-tech text-[10px] text-rose-300 font-bold">
+                  選擇要挑戰嘅領主範疇（不同領主對應不同英文科目）：
+                </div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {(['vocab', 'grammar', 'listening'] as SubjectMode[]).map((m) => {
+                    const blocked = silentCommuteMode && m === 'listening';
+                    const meta =
+                      m === 'vocab'
+                        ? { main: '📡 生字領主', sub: '三線急電 · VOCAB' }
+                        : m === 'grammar'
+                        ? { main: '🏛️ 文法領主', sub: '偽裝對質 · GRAMMAR' }
+                        : { main: '💾 聆聽領主', sub: '午夜VIP · LISTENING' };
+                    return (
+                      <button
+                        key={m}
+                        disabled={blocked}
+                        onClick={() => setBossMode(m)}
+                        className={`py-2 px-1 text-center border transition ${
+                          bossMode === m
+                            ? 'border-rose-400 bg-rose-500/30 text-white shadow-[0_0_12px_rgba(244,63,94,0.35)]'
+                            : 'border-white/10 bg-black/45 text-slate-400 hover:border-white/30'
+                        } disabled:opacity-30`}
+                      >
+                        <div className="text-[11px] font-black leading-tight">
+                          {blocked && <Lock className="w-3 h-3 inline mr-0.5" />}
+                          {meta.main}
+                        </div>
+                        <div className="font-tech text-[9px] text-amber-300/90 mt-0.5">{meta.sub}</div>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             )}
 
@@ -520,7 +548,7 @@ export const StarMapScreen: React.FC = () => {
                   : selectedNode.type === 'supply'
                   ? '🛠️ 進入深海戰術補給站'
                   : selectedNode.type === 'boss'
-                  ? '💀 挑戰扇區領主核心！'
+                  ? `💀 挑戰${bossMode === 'vocab' ? '【生字】三線急電' : bossMode === 'grammar' ? '【文法】偽裝對質' : '【聆聽】午夜 VIP'}領主！`
                   : `⚡ 潛入 ${selectedNode.label}`}
               </span>
               <ChevronRight className="w-4 h-4" />

@@ -19,6 +19,11 @@ import {
 import { apiClient } from '../../api/client';
 import { audioEngine } from '../../audio/audioEngine';
 import { AmbientLightMotes, MissionCutInBanner } from '../../components/AmbientHudFx';
+import {
+  CombatJuiceOverlay,
+  ThreatIntegrityBar,
+  type HitBurstEvent,
+} from '../../components/CombatJuiceFx';
 import { CrystalTumblerSvg } from '../../components/GameProps';
 import { RollingNumber } from '../../components/RollingNumber';
 import {
@@ -46,6 +51,7 @@ export const NeuralLoungeScreen: React.FC = () => {
     activeLaunch,
     activeRun,
     setView,
+    launchMission,
     completeRunCombatNode,
     recordMissionCompletion,
     recordEnemyKill,
@@ -56,6 +62,9 @@ export const NeuralLoungeScreen: React.FC = () => {
   const isSP = effectiveLevel === 'SP';
   const isBoss = Boolean(activeLaunch?.isBossNode);
   const isRoguelite = Boolean(activeLaunch?.fromRogueliteRun && activeRun);
+  const chainCount = activeLaunch?.chainCount || 0;
+  const moodExpMult = user?.mood === '好有鬥志' ? 1.2 : 1.0;
+  const expMult = Number(((activeLaunch?.expBonusMult || 1.0) * (1 + Math.min(3, chainCount) * 0.25) * moodExpMult).toFixed(2));
 
   const pack = useMemo(() => getFullModePack(effectiveLevel), [effectiveLevel]);
   const [episode, setEpisode] = useState<LoungeEpisode>(pack.lounge);
@@ -82,6 +91,9 @@ export const NeuralLoungeScreen: React.FC = () => {
   const [idx, setIdx] = useState(0);
   const [hp, setHp] = useState(isRoguelite && activeRun ? activeRun.hullHp : isSP ? 4 : 3);
   const [earnedCoins, setEarnedCoins] = useState(0);
+  const [earnedExp, setEarnedExp] = useState(0);
+  const [combo, setCombo] = useState(0);
+  const [hitBurst, setHitBurst] = useState<HitBurstEvent | null>(null);
   const [perfectCount, setPerfectCount] = useState(0);
   const [audioPlaying, setAudioPlaying] = useState(false);
   const [showSubtitle, setShowSubtitle] = useState(isSP);
@@ -162,10 +174,25 @@ export const NeuralLoungeScreen: React.FC = () => {
 
     if (ok) {
       haptics.critical();
+      audioEngine.playSfx('hit_critical');
       audioEngine.playSfx('clear');
-      const tip = showSubtitle && !isSP ? 22 : 36;
+      const nextCombo = combo + 1;
+      const tip = Math.round((showSubtitle && !isSP ? 30 : 44) * (activeLaunch?.coinBonusMult || 1));
+      const expGain = Math.round((115 + nextCombo * 22) * expMult);
+      setCombo(nextCombo);
       setEarnedCoins((c) => c + tip);
+      setEarnedExp((e) => e + expGain);
       setPerfectCount((n) => n + 1);
+      setHitBurst({
+        id: Date.now(),
+        headline: isBoss ? 'VIP SATISFIED!!' : 'PERFECT POUR!!',
+        damageText: isBoss ? `-${420 + nextCombo * 90} SHIELD` : undefined,
+        expGain,
+        coinGain: tip,
+        combo: nextCombo,
+        tone: 'amber',
+      });
+      setTimeout(() => setHitBurst(null), 600);
       setUnlockedStories((prev) => [...prev, currentOrder.happyStoryZh]);
       setOutcome({
         ok: true,
@@ -176,6 +203,7 @@ export const NeuralLoungeScreen: React.FC = () => {
     } else {
       haptics.warning();
       audioEngine.playSfx('wrong');
+      setCombo(0);
       setHp((h) => Math.max(1, h - 1));
       setOutcome({
         ok: false,
@@ -206,8 +234,9 @@ export const NeuralLoungeScreen: React.FC = () => {
   };
 
   const finishNight = (extraBonus = 0) => {
-    const finalCoins = earnedCoins + extraBonus + (isBoss ? 70 : 35);
-    const finalExp = isBoss ? 240 : 155;
+    const finalCoins = earnedCoins + extraBonus + (isBoss ? 90 : 45);
+    const completionBonusExp = Math.round((isBoss ? 250 : 130) * expMult);
+    const finalExp = earnedExp + completionBonusExp;
     const acc = Math.round((perfectCount / Math.max(1, orders.length)) * 100);
 
     if (isRoguelite && activeLaunch?.nodeId) {
@@ -234,13 +263,37 @@ export const NeuralLoungeScreen: React.FC = () => {
           studentId: user.studentId,
           results: attemptResultsRef.current,
           missionType: 'listening',
+          resonance: { expMult, coinMult: activeLaunch?.coinBonusMult || 1 },
           isGuest: false,
         })
         .catch(() => {});
     }
     setEarnedCoins(finalCoins);
+    setEarnedExp(finalExp);
     audioEngine.playSfx('clear');
     setPhase('summary');
+  };
+
+  const triggerChainNext = () => {
+    audioEngine.playSfx('boss_alarm');
+    attemptResultsRef.current = [];
+    setPhase('bar');
+    setIdx(0);
+    setCombo(0);
+    setEarnedCoins(0);
+    setEarnedExp(0);
+    setPerfectCount(0);
+    setUnlockedStories([]);
+    setPickedBase('');
+    setPickedEffect('');
+    setPickedModifier('');
+    setShelfTab('BASE');
+    setOutcome(null);
+    launchMission({
+      ...(activeLaunch || { mode: 'listening' }),
+      mode: 'listening',
+      chainCount: chainCount + 1,
+    });
   };
 
   const renderHardwareIcon = (id: string, colorHex: string) => {
@@ -264,9 +317,10 @@ export const NeuralLoungeScreen: React.FC = () => {
       />
       <div className="fixed inset-0 bg-gradient-to-b from-black/55 via-transparent to-[#090508]/95 pointer-events-none" />
       <AmbientLightMotes tone={isBoss ? 'crimson' : 'amber'} />
+      <CombatJuiceOverlay burst={hitBurst} />
       <MissionCutInBanner
-        code={isBoss ? 'MIDNIGHT VIP // BOSS' : `NEURAL LOUNGE // ${effectiveLevel}`}
-        title={isBoss ? 'PHANTOM VIP ORDER' : 'RECOVERY BAR SHIFT'}
+        code={isBoss ? `聆聽領主 BOSS · LISTENING // ${effectiveLevel}` : `聆聽吧檯 LISTENING // ${effectiveLevel}`}
+        title={isBoss ? '午夜 VIP 領主（聆聽）' : 'RECOVERY BAR SHIFT'}
         danger={isBoss}
       />
       <ModeTutorialOverlay
@@ -320,6 +374,14 @@ export const NeuralLoungeScreen: React.FC = () => {
 
       {/* === 深夜吧檯實景雙層舞台 === */}
       {phase === 'bar' && currentOrder && (
+        <>
+        <ThreatIntegrityBar
+          subjectTag={isBoss ? '聆聽領主 · LISTENING' : '聆聽調配 · LISTENING'}
+          label={isBoss ? '午夜神秘 VIP（三杯試煉壓力條）' : `吧檯營業進度 // 客人 ${idx + 1}/${orders.length}`}
+          hpPercent={((orders.length - idx - (outcome ? 0.5 : 0)) / Math.max(1, orders.length)) * 100}
+          danger={isBoss}
+          combo={combo}
+        />
         <main className="relative z-20 flex-1 flex flex-col justify-between max-w-2xl w-full mx-auto overflow-hidden">
           {/* 上半屏：客人大半身立繪 ＋ 劇院語音對話條 */}
           <div className="relative flex-1 min-h-[200px] flex flex-col justify-end px-3 overflow-hidden">
@@ -604,6 +666,7 @@ export const NeuralLoungeScreen: React.FC = () => {
             )}
           </div>
         </main>
+        </>
       )}
 
       {/* === 打烊結算 === */}
@@ -611,19 +674,23 @@ export const NeuralLoungeScreen: React.FC = () => {
         <main className="relative z-20 flex-1 flex items-center justify-center px-4">
           <div className="clip-chamfer w-full max-w-md brushed-steel border-t-4 border-amber-400 p-6 text-center space-y-4">
             <div className="font-tech text-[10px] tracking-[0.26em] text-amber-300 font-bold">
-              LOUNGE SHIFT CLOSED
+              LOUNGE SHIFT CLOSED // {expMult > 1 ? `EXP BOOST x${expMult}` : 'LISTENING CLEAR'}
             </div>
             <h2 className="font-display text-2xl font-black text-white">
-              {isBoss ? 'PHANTOM VIP IMPRESSED' : 'ALL GUESTS SERVED'}
+              {isBoss ? '聆聽領主擊破！' : 'ALL GUESTS SERVED'}
             </h2>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-3 gap-2">
               <div className="bg-black/50 border-l-2 border-amber-400 p-3 text-left">
                 <div className="font-tech text-[9px] text-amber-300">TIPS</div>
-                <div className="font-display text-2xl font-black text-amber-300">+{earnedCoins}</div>
+                <div className="font-display text-xl font-black text-amber-300">+{earnedCoins}</div>
+              </div>
+              <div className="bg-black/50 border-l-2 border-emerald-400 p-3 text-left">
+                <div className="font-tech text-[9px] text-emerald-300">EXP 經驗</div>
+                <div className="font-display text-xl font-black text-emerald-300">+{earnedExp}</div>
               </div>
               <div className="bg-black/50 border-l-2 border-pink-400 p-3 text-left">
                 <div className="font-tech text-[9px] text-pink-300">PERFECT</div>
-                <div className="font-display text-2xl font-black text-pink-300">
+                <div className="font-display text-xl font-black text-pink-300">
                   {perfectCount}/{orders.length}
                 </div>
               </div>
@@ -638,6 +705,15 @@ export const NeuralLoungeScreen: React.FC = () => {
                   </div>
                 ))}
               </div>
+            )}
+
+            {!isRoguelite && (
+              <button
+                onClick={triggerChainNext}
+                className="clip-chamfer-sm w-full bg-gradient-to-r from-amber-400 to-orange-400 py-3 font-display text-xs font-black text-slate-950 tracking-wider shadow-[0_0_20px_rgba(251,191,36,0.35)]"
+              >
+                ⚡ 連戰下一輪深夜吧檯（下場 EXP +{Math.min(75, (chainCount + 1) * 25)}%！）
+              </button>
             )}
 
             <div className="grid grid-cols-2 gap-2 pt-1">

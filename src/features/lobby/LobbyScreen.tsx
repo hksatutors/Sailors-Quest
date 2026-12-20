@@ -76,8 +76,14 @@ export const LobbyScreen: React.FC = () => {
   const [deleteSent, setDeleteSent] = useState(false);
   const [supplyClaiming, setSupplyClaiming] = useState(false);
   const [quickBossToggle, setQuickBossToggle] = useState(false);
+  const [overdriveExpToggle, setOverdriveExpToggle] = useState(false);
   const [showDailyCheckIn, setShowDailyCheckIn] = useState(false);
   const parallax = useParallax();
+
+  // 切換雙副官（萊拉／凱爾）時即時同步對應角色台詞！
+  useEffect(() => {
+    setNavQuote(NAVIGATORS[navigatorId].quotes[0]);
+  }, [navigatorId]);
 
   // 每日首次進入大廳自動彈出 7 日簽到補給盤！
   useEffect(() => {
@@ -229,7 +235,7 @@ export const LobbyScreen: React.FC = () => {
       </div>
 
       {/* === 3. 頂部極簡浮動 HUD 列 === */}
-      <header className="relative z-30 px-4 pt-3 pb-2 safe-top flex items-start justify-between gap-2">
+      <header className="relative z-30 shrink-0 px-4 pt-3 pb-2 safe-top flex items-start justify-between gap-2">
         {/* 左上：艦長階級徽章（無沉重卡片框） */}
         <div className="bg-black/45 backdrop-blur-md border-l-[3px] border-cyan-400 pl-3 pr-4 py-1.5">
           <div className="flex items-center gap-2">
@@ -302,8 +308,9 @@ export const LobbyScreen: React.FC = () => {
         </div>
       )}
 
-      {/* === 4. 中段不對稱核心區：左側立繪呼吸空間＋對話氣泡 ｜ 右側機能斜切出擊排板 === */}
-      <div className="relative z-20 flex-1 flex flex-col justify-end px-4 pb-3 max-w-4xl w-full mx-auto pointer-events-none">
+      {/* === 4. 中段不對稱核心區：手機可獨立滑動防裁切，永遠保留底部導覽列！ === */}
+      <div className="relative z-20 flex-1 min-h-0 overflow-y-auto px-4 pb-3 max-w-4xl w-full mx-auto">
+        <div className="min-h-full flex flex-col justify-end">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 w-full">
           {/* 左側：浮動對話氣泡＋雙副官語音條＋看板名牌 */}
           <div className="pointer-events-auto space-y-2 max-w-sm">
@@ -469,29 +476,48 @@ export const LobbyScreen: React.FC = () => {
               </button>
             </div>
 
-            {/* 🆕 方舟日常執勤 3.0 直達排（一鍵切換日常 / Boss 試玩 C・E・F 新玩法！） */}
+            {/* 🆕 方舟日常執勤 3.0 直達排（一鍵切換日常 / 狂飆刷分 / 頭目範疇標示！） */}
             <div className="bg-black/65 backdrop-blur-md border border-cyan-400/25 p-2 space-y-1.5">
-              <div className="flex items-center justify-between px-1">
-                <span className="font-tech text-[9px] text-cyan-300 font-bold tracking-wider">
-                  ARK DAILY STATIONS // 方舟三線執勤
+              <div className="flex items-center justify-between gap-1 px-1">
+                <span className="font-tech text-[9px] text-cyan-300 font-bold tracking-wider truncate">
+                  方舟三線執勤
                 </span>
-                <button
-                  type="button"
-                  onClick={() => setQuickBossToggle((v) => !v)}
-                  className={`font-tech text-[9px] font-black px-2 py-0.5 border transition ${
-                    quickBossToggle
-                      ? 'border-rose-400 bg-rose-500/30 text-rose-200'
-                      : 'border-white/20 bg-white/5 text-slate-300'
-                  }`}
-                >
-                  {quickBossToggle ? 'BOSS MODE' : 'STANDARD'}
-                </button>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      audioEngine.playSfx('click');
+                      setOverdriveExpToggle((v) => !v);
+                    }}
+                    className={`font-tech text-[9px] font-black px-1.5 py-0.5 border transition ${
+                      overdriveExpToggle
+                        ? 'border-amber-400 bg-amber-400 text-slate-950'
+                        : 'border-white/20 bg-white/5 text-amber-200/80'
+                    }`}
+                  >
+                    {overdriveExpToggle ? '🔥 狂飆 1.6x EXP' : '⚡ 狂飆'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      audioEngine.playSfx('click');
+                      setQuickBossToggle((v) => !v);
+                    }}
+                    className={`font-tech text-[9px] font-black px-1.5 py-0.5 border transition ${
+                      quickBossToggle
+                        ? 'border-rose-400 bg-rose-500/30 text-rose-200'
+                        : 'border-white/20 bg-white/5 text-slate-300'
+                    }`}
+                  >
+                    {quickBossToggle ? '💀 領主戰' : '標準'}
+                  </button>
+                </div>
               </div>
               <div className="grid grid-cols-3 gap-1.5">
                 {[
-                  { mode: 'vocab' as const, Icon: Radio, title: '無線電求生', sub: 'VOCAB' },
-                  { mode: 'grammar' as const, Icon: ShieldAlert, title: '閘口捉假員', sub: 'GRAMMAR' },
-                  { mode: 'listening' as const, Icon: Coffee, title: '深夜調配室', sub: 'LISTENING' },
+                  { mode: 'vocab' as const, Icon: Radio, title: '無線電求生', bossTitle: '生字領主', sub: '生字 VOCAB' },
+                  { mode: 'grammar' as const, Icon: ShieldAlert, title: '閘口捉假員', bossTitle: '文法領主', sub: '文法 GRAMMAR' },
+                  { mode: 'listening' as const, Icon: Coffee, title: '深夜調配室', bossTitle: '聆聽領主', sub: '聆聽 LISTENING' },
                 ].map((st) => {
                   const IconComp = st.Icon;
                   return (
@@ -506,18 +532,24 @@ export const LobbyScreen: React.FC = () => {
                           sector: firstSector,
                           nodeId: `quick_${st.mode}_${quickBossToggle ? 'boss' : 'daily'}`,
                           isBossNode: quickBossToggle,
+                          expBonusMult: (overdriveExpToggle ? 1.6 : 1.0) * (quickBossToggle ? 1.25 : 1.0),
+                          coinBonusMult: overdriveExpToggle ? 1.3 : 1.0,
                         });
                       }}
                       className={`py-2 px-1 text-center border transition active:scale-95 flex flex-col items-center ${
                         quickBossToggle
-                          ? 'border-rose-500/55 bg-rose-950/45 hover:bg-rose-900/55 text-rose-200'
+                          ? 'border-rose-500/65 bg-rose-950/50 hover:bg-rose-900/55 text-rose-200'
+                          : overdriveExpToggle
+                          ? 'border-amber-400/60 bg-amber-950/35 hover:border-amber-300 text-amber-300'
                           : 'border-cyan-400/30 bg-[#08192b]/85 hover:border-cyan-300 text-cyan-300'
                       }`}
                     >
                       <IconComp className="w-4 h-4" />
-                      <div className="text-[11px] font-black text-white mt-1 leading-tight">{st.title}</div>
-                      <div className="font-tech text-[8px] text-amber-300/90 tracking-wider mt-0.5">
-                        {quickBossToggle ? 'BOSS' : st.sub}
+                      <div className="text-[11px] font-black text-white mt-1 leading-tight">
+                        {quickBossToggle ? st.bossTitle : st.title}
+                      </div>
+                      <div className="font-tech text-[8px] text-amber-300/95 tracking-wider mt-0.5">
+                        {quickBossToggle ? `BOSS · ${st.sub.split(' ')[0]}` : st.sub}
                       </div>
                     </button>
                   );
@@ -545,10 +577,11 @@ export const LobbyScreen: React.FC = () => {
             </button>
           </div>
         </div>
+        </div>
       </div>
 
       {/* === 5. 底部建築感極細機能導航列 === */}
-      <nav className="relative z-30 border-t border-cyan-400/20 bg-[#040a14]/92 backdrop-blur-xl px-2 py-2 safe-bottom">
+      <nav className="relative z-30 shrink-0 border-t border-cyan-400/20 bg-[#040a14]/95 backdrop-blur-xl px-2 py-2 safe-bottom">
         <div className="max-w-3xl mx-auto grid grid-cols-6 gap-1">
           {[
             { id: 'operators' as const, label: '幹員編成', icon: Users },

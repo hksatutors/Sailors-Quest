@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Check, Gift, Shield, Sparkles, X } from 'lucide-react';
 import { apiClient } from '../api/client';
@@ -30,10 +30,25 @@ export function getTodayDateKeyHK(): string {
   }
 }
 
+export function hasClaimedDailyToday(studentId: string): boolean {
+  try {
+    return localStorage.getItem(`noah3_daily_claimed_${studentId}`) === getTodayDateKeyHK();
+  } catch {
+    return false;
+  }
+}
+
+export function markDailyClaimedToday(studentId: string) {
+  try {
+    localStorage.setItem(`noah3_daily_claimed_${studentId}`, getTodayDateKeyHK());
+  } catch {}
+}
+
 export function shouldAutoOpenDailyCheckIn(studentId: string): boolean {
   try {
-    const key = `noah3_daily_checkin_${studentId}`;
-    return localStorage.getItem(key) !== getTodayDateKeyHK();
+    const today = getTodayDateKeyHK();
+    if (localStorage.getItem(`noah3_daily_claimed_${studentId}`) === today) return false;
+    return localStorage.getItem(`noah3_daily_checkin_${studentId}`) !== today;
   } catch {
     return false;
   }
@@ -52,13 +67,41 @@ export const DailyCheckInModal: React.FC<{
   open: boolean;
   onClose: () => void;
 }> = ({ open, onClose }) => {
-  const { user, progress, setCoinsExact, updateCoinsAndExp, grantStreakFreeze, showToast } = useGameStore();
+  const {
+    user,
+    progress,
+    navigatorId,
+    setCoinsExact,
+    updateCoinsAndExp,
+    grantStreakFreeze,
+    markDailyAttendance,
+    showToast,
+  } = useGameStore();
   const [claiming, setClaiming] = useState(false);
-  const [claimedToday, setClaimedToday] = useState(false);
+  const [claimedToday, setClaimedToday] = useState(() =>
+    user ? hasClaimedDailyToday(user.studentId) : false
+  );
+
+  useEffect(() => {
+    if (user) {
+      setClaimedToday(hasClaimedDailyToday(user.studentId));
+    }
+  }, [open, user?.studentId]);
 
   if (!user) return null;
-  const currentCycleDay = ((progress.attendance.streak || 0) % 7) + 1;
+
+  const todayHk = getTodayDateKeyHK();
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const attendedToday =
+    claimedToday ||
+    progress.attendance.dates.includes(todayHk) ||
+    progress.attendance.dates.includes(todayIso);
+  // 鎖定當日天數：即使同日打完星圖令 streak +1，今日簽到盤依然固定喺當日而唔會偷跳去第二日！
+  const currentCycleDay = attendedToday
+    ? ((Math.max(1, progress.attendance.streak || 1) - 1) % 7) + 1
+    : ((progress.attendance.streak || 0) % 7) + 1;
   const todayItem = SEVEN_DAY_TRACK[currentCycleDay - 1] || SEVEN_DAY_TRACK[0];
+  const navObj = NAVIGATORS[navigatorId];
 
   const handleClaim = async () => {
     if (claiming || claimedToday) return;
@@ -69,12 +112,14 @@ export const DailyCheckInModal: React.FC<{
     const res = await apiClient.claimDailySupply(user.studentId, Boolean(user.isGuest));
     setClaiming(false);
     setClaimedToday(true);
+    markDailyClaimedToday(user.studentId);
     markDailyCheckInSeen(user.studentId);
 
     if (res.alreadyClaimed) {
       showToast('今日簽到補給已領取，繼續推進今日任務！');
     } else if (res.success) {
       audioEngine.playSfx('clear');
+      markDailyAttendance();
       if (res.coins !== undefined) setCoinsExact(res.coins);
       else updateCoinsAndExp(res.reward || todayItem.reward, 0);
       if (todayItem.bonusFreeze) grantStreakFreeze(1);
@@ -114,8 +159,8 @@ export const DailyCheckInModal: React.FC<{
             {/* 領航員歡迎抬頭 */}
             <div className="flex items-center gap-3.5 border-b border-white/10 pb-3">
               <img
-                src={NAVIGATORS.lyra.img}
-                alt="Lyra"
+                src={navObj.img}
+                alt={navObj.nameZh}
                 className="w-14 h-16 object-cover object-top border border-amber-400/60 bg-slate-950 shrink-0"
               />
               <div>
@@ -124,7 +169,9 @@ export const DailyCheckInModal: React.FC<{
                 </div>
                 <h2 className="font-display text-lg font-black text-white mt-0.5">每日艦長簽到補給</h2>
                 <p className="text-[11px] text-slate-300 mt-0.5">
-                  歡迎歸隊，{user.name}！今日自動領取第 {currentCycleDay} 日登艦津貼。
+                  {claimedToday
+                    ? `今日（第 ${currentCycleDay} 日）登艦津貼已領取，聽日返嚟再解鎖下一日！`
+                    : `歡迎歸隊，${user.name}！今日可領取第 ${currentCycleDay} 日登艦津貼。`}
                 </p>
               </div>
             </div>
