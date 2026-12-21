@@ -1,0 +1,19 @@
+{
+  "name": "Sailors' Quest 3.0 (N.O.A.H.)",
+  "short_name": "N.O.A.H.",
+  "description": "Sci-Fi Tactical English Learning RPG — 每日 3 分鐘神經同步特訓",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#050a12",
+  "theme_color": "#050a12",
+  "icons": [
+    {
+      "src": "./icons/noah-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   ArrowLeft,
   BarChart3,
+  Bell,
   Check,
   CheckCircle2,
   Coins,
@@ -212,9 +213,10 @@ export const TeacherConsoleScreen: React.FC = () => {
   const [migrating, setMigrating] = useState(false);
   const [dedupingGate, setDedupingGate] = useState(false);
 
-  // Tab 3: Pre-class report & WhatsApp filters
+  // Tab 3: Pre-class report & WhatsApp / Push filters
   const [studentClassFilter, setStudentClassFilter] = useState('ALL');
   const [onlyOffline, setOnlyOffline] = useState(true);
+  const [sendingPushBlast, setSendingPushBlast] = useState(false);
 
   // Tab 5: Coins & Promo
   const [studentSearch, setStudentSearch] = useState('');
@@ -561,6 +563,22 @@ export const TeacherConsoleScreen: React.FC = () => {
     const res = await apiClient.adminResolveReport(adminPin, rowIndex);
     showToast(res.message || '已更新回報狀態', !res.success);
     if (res.success) await loadLiveOverview(adminPin);
+  };
+
+  const handleSendPushBlast = async (urgent = false) => {
+    setSendingPushBlast(true);
+    if (isDemo) {
+      setTimeout(() => {
+        setSendingPushBlast(false);
+        showToast(
+          `[示範] 已向 ${studentClassFilter === 'ALL' ? '全體' : studentClassFilter} 未完成學生發送${urgent ? '凱爾緊急斷簽' : '萊拉溫馨'}鎖屏推送！`
+        );
+      }, 450);
+      return;
+    }
+    const res = await apiClient.adminSendPushReminder(adminPin, studentClassFilter, urgent);
+    setSendingPushBlast(false);
+    showToast(res.message || (res.success ? '推送已發送' : '推送失敗'), !res.success);
   };
 
   const handleAdjustCoins = async (studentId: string, delta: number) => {
@@ -1338,6 +1356,15 @@ export const TeacherConsoleScreen: React.FC = () => {
                         </option>
                       ))}
                     </select>
+                    <button
+                      type="button"
+                      disabled={sendingPushBlast}
+                      onClick={() => handleSendPushBlast(false)}
+                      className="inline-flex items-center gap-1 border border-cyan-400 bg-cyan-400/15 hover:bg-cyan-400 hover:text-slate-950 px-3 py-1.5 font-tech text-[11px] font-black text-cyan-200 transition disabled:opacity-40"
+                    >
+                      <Bell className="w-3.5 h-3.5" />
+                      {sendingPushBlast ? '推送中...' : '一鍵群發鎖屏提醒'}
+                    </button>
                     <button
                       type="button"
                       onClick={() => setOnlyOffline((v) => !v)}

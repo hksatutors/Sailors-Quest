@@ -1068,4 +1068,54 @@ export const apiClient = {
       note,
     });
   },
+
+  /* ============================================================================
+   * 🔔 PWA 每晚雙副官自動推送 (Web Push) APIs
+   * ========================================================================== */
+  async getPushConfig() {
+    try {
+      return await postGas<{ success: boolean; enabled?: boolean; vapidPublicKey?: string }>({
+        action: 'getPushConfig',
+      });
+    } catch {
+      return { success: false, enabled: false, vapidPublicKey: '' };
+    }
+  },
+
+  async savePushSubscription(payload: {
+    studentId: string;
+    endpoint: string;
+    p256dh: string;
+    auth: string;
+    deviceInfo: string;
+  }) {
+    return postGas<{ success: boolean; message?: string }>({
+      action: 'savePushSubscription',
+      ...payload,
+    });
+  },
+
+  async removePushSubscription(studentId: string, endpoint = '') {
+    return postGas<{ success: boolean; message?: string }>({
+      action: 'removePushSubscription',
+      studentId,
+      endpoint,
+    });
+  },
+
+  async sendTestPush(studentId: string) {
+    return postGas<{ success: boolean; sentCount?: number; message?: string }>({
+      action: 'sendTestPush',
+      studentId,
+    });
+  },
+
+  async adminSendPushReminder(adminPin: string, classFilter = 'ALL', urgent = false) {
+    return postGas<{ success: boolean; sentCount?: number; total?: number; message?: string }>({
+      action: 'adminSendPushReminder',
+      adminPin,
+      classFilter,
+      urgent,
+    });
+  },
 };

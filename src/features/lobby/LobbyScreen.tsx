@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import {
   AlertTriangle,
   Award,
+  Bell,
   BookOpen,
   ChevronRight,
   Coffee,
@@ -30,11 +31,13 @@ import { apiClient } from '../../api/client';
 import { audioEngine } from '../../audio/audioEngine';
 import { AmbientLightMotes } from '../../components/AmbientHudFx';
 import { DailyCheckInModal, shouldAutoOpenDailyCheckIn } from '../../components/DailyCheckInModal';
+import { PushReminderModal } from '../../components/PushReminderModal';
 import { RollingNumber } from '../../components/RollingNumber';
 import {
   shouldShowUpdateNotice,
   UpdateNoticeModal,
 } from '../../components/UpdateNoticeModal';
+import { getCurrentPushSubscription } from '../../utils/pushNotifications';
 import {
   calculateRank,
   FACTION_META,
@@ -83,6 +86,8 @@ export const LobbyScreen: React.FC = () => {
   const [overdriveExpToggle, setOverdriveExpToggle] = useState(false);
   const [showUpdateNotice, setShowUpdateNotice] = useState(false);
   const [showDailyCheckIn, setShowDailyCheckIn] = useState(false);
+  const [showPushModal, setShowPushModal] = useState(false);
+  const [pushSubscribed, setPushSubscribed] = useState(false);
   const parallax = useParallax();
 
   // 切換雙副官（萊拉／凱爾）時即時同步對應角色台詞！
@@ -93,6 +98,7 @@ export const LobbyScreen: React.FC = () => {
   // 首次升級 3.0 先彈一次系統更新公告；否則每日首次進大廳自動彈出 7 日簽到補給盤（不重疊！）
   useEffect(() => {
     if (!user) return;
+    getCurrentPushSubscription().then((sub) => setPushSubscribed(Boolean(sub)));
     if (shouldShowUpdateNotice(user.studentId)) {
       const t = setTimeout(() => setShowUpdateNotice(true), 350);
       return () => clearTimeout(t);
@@ -229,6 +235,11 @@ export const LobbyScreen: React.FC = () => {
         }}
       />
       <DailyCheckInModal open={showDailyCheckIn} onClose={() => setShowDailyCheckIn(false)} />
+      <PushReminderModal
+        open={showPushModal}
+        onClose={() => setShowPushModal(false)}
+        onStatusChange={(ok) => setPushSubscribed(ok)}
+      />
       <div className="fixed inset-0 bg-gradient-to-r from-[#040912]/80 via-transparent to-[#040912]/90 pointer-events-none" />
       <div className="fixed inset-0 bg-gradient-to-t from-[#03070f] via-transparent to-[#03070f]/75 pointer-events-none" />
 
@@ -393,8 +404,8 @@ export const LobbyScreen: React.FC = () => {
               </div>
             </div>
 
-            {/* 每日值班微條：補給＋空投密令＋保護罩 */}
-            <div className="flex items-center gap-1.5">
+            {/* 每日值班微條：補給＋空投密令＋每晚提醒＋保護罩 */}
+            <div className="flex flex-wrap items-center gap-1.5">
               <button
                 disabled={supplyClaiming}
                 onClick={() => {
@@ -410,6 +421,19 @@ export const LobbyScreen: React.FC = () => {
                 className="bg-cyan-500/15 backdrop-blur-md border border-cyan-400/50 px-2.5 py-1.5 text-[11px] font-bold text-cyan-200 flex items-center gap-1 hover:bg-cyan-500/25"
               >
                 <Sparkles className="w-3.5 h-3.5" /> 空投密令
+              </button>
+              <button
+                onClick={() => {
+                  audioEngine.playSfx('click');
+                  setShowPushModal(true);
+                }}
+                className={`backdrop-blur-md border px-2.5 py-1.5 text-[11px] font-bold flex items-center gap-1 transition ${
+                  pushSubscribed
+                    ? 'border-emerald-400/60 bg-emerald-500/15 text-emerald-200'
+                    : 'border-rose-400/50 bg-rose-500/15 text-rose-200 hover:bg-rose-500/25'
+                }`}
+              >
+                <Bell className="w-3.5 h-3.5" /> {pushSubscribed ? '提醒已開' : '每晚提醒'}
               </button>
               <div className="bg-black/55 backdrop-blur-md border border-white/10 px-2 py-1.5 text-[10px] font-tech text-sky-300 flex items-center gap-1">
                 <Shield className="w-3 h-3" /> x{progress.attendance.freezeRemaining}
