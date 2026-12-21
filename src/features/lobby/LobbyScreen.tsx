@@ -32,6 +32,10 @@ import { AmbientLightMotes } from '../../components/AmbientHudFx';
 import { DailyCheckInModal, shouldAutoOpenDailyCheckIn } from '../../components/DailyCheckInModal';
 import { RollingNumber } from '../../components/RollingNumber';
 import {
+  shouldShowUpdateNotice,
+  UpdateNoticeModal,
+} from '../../components/UpdateNoticeModal';
+import {
   calculateRank,
   FACTION_META,
   getOperatorDisplayUrl,
@@ -77,6 +81,7 @@ export const LobbyScreen: React.FC = () => {
   const [supplyClaiming, setSupplyClaiming] = useState(false);
   const [quickBossToggle, setQuickBossToggle] = useState(false);
   const [overdriveExpToggle, setOverdriveExpToggle] = useState(false);
+  const [showUpdateNotice, setShowUpdateNotice] = useState(false);
   const [showDailyCheckIn, setShowDailyCheckIn] = useState(false);
   const parallax = useParallax();
 
@@ -85,9 +90,13 @@ export const LobbyScreen: React.FC = () => {
     setNavQuote(NAVIGATORS[navigatorId].quotes[0]);
   }, [navigatorId]);
 
-  // 每日首次進入大廳自動彈出 7 日簽到補給盤！
+  // 首次升級 3.0 先彈一次系統更新公告；否則每日首次進大廳自動彈出 7 日簽到補給盤（不重疊！）
   useEffect(() => {
     if (!user) return;
+    if (shouldShowUpdateNotice(user.studentId)) {
+      const t = setTimeout(() => setShowUpdateNotice(true), 350);
+      return () => clearTimeout(t);
+    }
     if (shouldAutoOpenDailyCheckIn(user.studentId)) {
       const t = setTimeout(() => setShowDailyCheckIn(true), 450);
       return () => clearTimeout(t);
@@ -210,6 +219,15 @@ export const LobbyScreen: React.FC = () => {
       />
       <div className="fixed inset-0 hud-grid-overlay pointer-events-none" />
       <AmbientLightMotes tone="cyan" />
+      <UpdateNoticeModal
+        open={showUpdateNotice}
+        onClose={() => {
+          setShowUpdateNotice(false);
+          if (user && shouldAutoOpenDailyCheckIn(user.studentId)) {
+            setTimeout(() => setShowDailyCheckIn(true), 260);
+          }
+        }}
+      />
       <DailyCheckInModal open={showDailyCheckIn} onClose={() => setShowDailyCheckIn(false)} />
       <div className="fixed inset-0 bg-gradient-to-r from-[#040912]/80 via-transparent to-[#040912]/90 pointer-events-none" />
       <div className="fixed inset-0 bg-gradient-to-t from-[#03070f] via-transparent to-[#03070f]/75 pointer-events-none" />
@@ -658,6 +676,17 @@ export const LobbyScreen: React.FC = () => {
               <div className="text-slate-400">CLASS: <span className="text-cyan-300">{user.class || 'GENERAL'}</span></div>
               <div className="text-slate-400">MODE: <span className="text-amber-300">{user.isGuest ? 'GUEST DEMO' : 'REGISTERED'}</span></div>
             </div>
+
+            <button
+              onClick={() => {
+                audioEngine.playSfx('click');
+                setShowSettingsModal(false);
+                setShowUpdateNotice(true);
+              }}
+              className="w-full border border-amber-400/50 bg-amber-400/15 hover:bg-amber-400/25 py-2.5 text-xs font-bold text-amber-200 flex items-center justify-center gap-2 transition"
+            >
+              <Sparkles className="w-4 h-4 text-amber-300" /> 查看 3.0 系統更新公告
+            </button>
 
             <button
               onClick={() => {

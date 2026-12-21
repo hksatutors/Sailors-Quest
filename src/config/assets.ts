@@ -85,6 +85,8 @@ export const MEDIA_ASSETS = {
     listening: `${R2_BASE}/Background/Memory_Terminal.mp4`,
     briefing: `${R2_BASE}/Background/Briefing_room.mp4`,
     reward: `${R2_BASE}/Background/Reward_Scene.mp4`,
+    gachaWarp: `${R2_BASE}/Background/gacha.mp4`,
+    gachaReveal: `${R2_BASE}/Background/gacha_card_reveal.mp4`,
     // 後補資產自動掛載位：日後上傳即自動生效，未上傳前優雅使用全息動畫
     ssrReveal: `${R2_BASE}/Background/SSR_Reveal.mp4`,
   },
@@ -119,6 +121,9 @@ export const MEDIA_ASSETS = {
     dossier_open: [`${R2_BASE}/SFX/dossier_open.mp3`],
     gacha_ssr: [`${R2_BASE}/SFX/gacha_ssr_stinger.mp3`],
     gacha_flip: [`${R2_BASE}/SFX/gacha_flip_sr.mp3`],
+    gacha_flip_r: [`${R2_BASE}/SFX/gacha_flip_r.mp3`, `${R2_BASE}/SFX/click.mp3`],
+    gacha_flip_sr: [`${R2_BASE}/SFX/gacha_flip_sr.mp3`, `${R2_BASE}/SFX/clear.mp3`],
+    gacha_flip_ssr: [`${R2_BASE}/SFX/gacha_flip_ssr.mp3`, `${R2_BASE}/SFX/gacha_ssr_stinger.mp3`],
     hit_normal: [1, 2, 3, 4, 5].map((n) => `${R2_BASE}/SFX/sfx_hit_normal${n}.mp3`),
     hit_critical: [1, 2, 3].map((n) => `${R2_BASE}/SFX/sfx_hit_critical${n}.mp3`),
     skill_cast: [`${R2_BASE}/SFX/sfx_skill_cast1.mp3`, `${R2_BASE}/SFX/sfx_skill_cast2.mp3`],

@@ -106,7 +106,7 @@ export const LoginScreen: React.FC = () => {
             <span className="font-tech text-[11px] tracking-[0.2em] text-cyan-300 font-bold">
               // CAPTAIN AUTHENTICATION
             </span>
-            <span className="font-tech text-[10px] text-slate-400">v2.0.0</span>
+            <span className="font-tech text-[10px] text-amber-300 font-bold">v3.0.1</span>
           </div>
 
           <form onSubmit={handleLogin} className="space-y-3">

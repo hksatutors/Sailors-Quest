@@ -340,6 +340,37 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     });
     const events = await apiClient.fetchLiveEvents(true);
     set({ liveEvents: events });
+    // 背景同步唯讀真實 Operator_Pool（Characters/Operators/），讓訪客抽卡亦使用真正幹員來源！
+    apiClient.fetchOperatorPool(false).then((livePool) => {
+      if (livePool.length > 0 && livePool[0].cardId !== 'DEMO_SSR_01') {
+        const curInv = get().inventory;
+        const onlyLegacyDemo = curInv.every((o) => o.cardId.startsWith('DEMO_'));
+        if (onlyLegacyDemo) {
+          const starter = livePool.slice(0, 4);
+          saveLocal('noah3_guest_inv_GUEST_DEMO', starter);
+          const nextSquad: SquadPresets = {
+            activeIndex: 1,
+            preset1: starter.map((o) => o.cardId),
+            preset2: [],
+            preset3: [],
+          };
+          saveLocal('noah3_guest_squad_GUEST_DEMO', nextSquad);
+          const nextProg = {
+            ...get().progress,
+            featuredOperatorId: starter[0]?.cardId || get().progress.featuredOperatorId,
+          };
+          saveLocal('noah2_prog_GUEST_DEMO', nextProg);
+          set({
+            allOperators: livePool,
+            inventory: starter,
+            squadPresets: nextSquad,
+            progress: nextProg,
+          });
+        } else {
+          set({ allOperators: livePool });
+        }
+      }
+    }).catch(() => {});
   },
 
   completeOnboardingV3: async () => {

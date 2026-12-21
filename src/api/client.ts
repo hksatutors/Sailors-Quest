@@ -118,8 +118,8 @@ export const apiClient = {
     });
   },
 
-  async fetchOperatorPool(isGuest = false): Promise<Operator[]> {
-    if (isGuest) return DEMO_OPERATORS;
+  async fetchOperatorPool(_isGuest = false): Promise<Operator[]> {
+    // 無論正式帳號定訪客試玩，一律優先以唯讀方式從 Content_DB -> Operator_Pool 讀取真實幹員卡池！
     try {
       const res = await postGas<{ success: boolean; operators?: Record<string, unknown>[] }>({
         action: 'getOperatorPool',
