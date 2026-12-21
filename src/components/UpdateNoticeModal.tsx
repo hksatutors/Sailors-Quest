@@ -1,6 +1,7 @@
 import React from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
+  Bell,
   Coffee,
   Compass,
   Flame,
@@ -14,7 +15,7 @@ import { audioEngine } from '../audio/audioEngine';
 import { NAVIGATORS } from '../config/assets';
 import { useGameStore } from '../stores/useGameStore';
 
-export const PATCH_VERSION = 'v3.0.1';
+export const PATCH_VERSION = 'v3.0.2';
 
 export function shouldShowUpdateNotice(studentId: string): boolean {
   try {
@@ -122,6 +123,12 @@ export const UpdateNoticeModal: React.FC<{
                   tone: 'border-rose-400 text-rose-300',
                   title: '經驗值大幅提升 ＋ 狂飆刷分 1.6x ＋ 連戰加倍',
                   desc: '3.0 每場 EXP 大幅上調，前 6 場全額 100% 經驗！大廳仲可開「狂飆 1.6x EXP」同結算即刻連戰！',
+                },
+                {
+                  Icon: Bell,
+                  tone: 'border-cyan-300 text-cyan-200',
+                  title: '全新：每晚雙副官鎖屏提醒（防斷簽神器！）',
+                  desc: '於大廳點「🔔 每晚提醒」即可啟用 20:00 萊拉溫馨提醒 ＋ 21:30 凱爾斷簽救急警報（當日完成任務自動唔打擾；iPhone 請先喺 Safari 按「分享 ➔ 加到主畫面」再開）！',
                 },
                 {
                   Icon: Gift,
