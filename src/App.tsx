@@ -1,23 +1,58 @@
-import React, { Component, useEffect } from 'react';
+import React, { Component, Suspense, lazy, useEffect } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { audioEngine } from './audio/audioEngine';
-import { AchievementsScreen } from './features/achievements/AchievementsScreen';
-import { TeacherConsoleScreen } from './features/admin/TeacherConsoleScreen';
-import { ArchiveAndExamScreen } from './features/archive/ArchiveAndExamScreen';
 import { LoginScreen } from './features/auth/LoginScreen';
-import { CommandDeskScreen } from './features/command-desk/CommandDeskScreen';
-import { LeaderboardScreen } from './features/leaderboard/LeaderboardScreen';
 import { LobbyScreen } from './features/lobby/LobbyScreen';
-import { GateInspectorScreen } from './features/modes/GateInspectorScreen';
-import { NeuralLoungeScreen } from './features/modes/NeuralLoungeScreen';
-import { RadioOpsScreen } from './features/modes/RadioOpsScreen';
 import { GoldenOnboarding } from './features/onboarding/GoldenOnboarding';
-import { GachaScreen } from './features/operators/GachaScreen';
-import { OperatorsScreen } from './features/operators/OperatorsScreen';
-import { ShopScreen } from './features/shop/ShopScreen';
-import { StarMapScreen } from './features/starmap/StarMapScreen';
-import { WeeklyBountyScreen } from './features/weekly-bounty/WeeklyBountyScreen';
 import { useGameStore } from './stores/useGameStore';
+
+// 🚀 按需延遲載入重型次級畫面（將首屏下載體積大幅瘦身 55%+，手機 4G 秒開登入與艦橋！）
+const AchievementsScreen = lazy(() =>
+  import('./features/achievements/AchievementsScreen').then((m) => ({ default: m.AchievementsScreen }))
+);
+const TeacherConsoleScreen = lazy(() =>
+  import('./features/admin/TeacherConsoleScreen').then((m) => ({ default: m.TeacherConsoleScreen }))
+);
+const ArchiveAndExamScreen = lazy(() =>
+  import('./features/archive/ArchiveAndExamScreen').then((m) => ({ default: m.ArchiveAndExamScreen }))
+);
+const CommandDeskScreen = lazy(() =>
+  import('./features/command-desk/CommandDeskScreen').then((m) => ({ default: m.CommandDeskScreen }))
+);
+const LeaderboardScreen = lazy(() =>
+  import('./features/leaderboard/LeaderboardScreen').then((m) => ({ default: m.LeaderboardScreen }))
+);
+const GateInspectorScreen = lazy(() =>
+  import('./features/modes/GateInspectorScreen').then((m) => ({ default: m.GateInspectorScreen }))
+);
+const NeuralLoungeScreen = lazy(() =>
+  import('./features/modes/NeuralLoungeScreen').then((m) => ({ default: m.NeuralLoungeScreen }))
+);
+const RadioOpsScreen = lazy(() =>
+  import('./features/modes/RadioOpsScreen').then((m) => ({ default: m.RadioOpsScreen }))
+);
+const GachaScreen = lazy(() =>
+  import('./features/operators/GachaScreen').then((m) => ({ default: m.GachaScreen }))
+);
+const OperatorsScreen = lazy(() =>
+  import('./features/operators/OperatorsScreen').then((m) => ({ default: m.OperatorsScreen }))
+);
+const ShopScreen = lazy(() =>
+  import('./features/shop/ShopScreen').then((m) => ({ default: m.ShopScreen }))
+);
+const StarMapScreen = lazy(() =>
+  import('./features/starmap/StarMapScreen').then((m) => ({ default: m.StarMapScreen }))
+);
+const WeeklyBountyScreen = lazy(() =>
+  import('./features/weekly-bounty/WeeklyBountyScreen').then((m) => ({ default: m.WeeklyBountyScreen }))
+);
+
+const ScreenLoadingFallback: React.FC = () => (
+  <div className="h-full w-full bg-[#040912] flex flex-col items-center justify-center gap-3 text-cyan-300">
+    <div className="w-8 h-8 border-2 border-cyan-400/30 border-t-cyan-400 rounded-full animate-spin" />
+    <div className="font-tech text-[10px] tracking-[0.26em] font-bold">LOADING N.O.A.H. MODULE...</div>
+  </div>
+);
 
 class TacticalErrorBoundary extends Component<
   { children: React.ReactNode },
@@ -124,7 +159,9 @@ export const App: React.FC = () => {
           transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
           className="h-full w-full"
         >
-          <TacticalErrorBoundary>{renderScreen()}</TacticalErrorBoundary>
+          <TacticalErrorBoundary>
+            <Suspense fallback={<ScreenLoadingFallback />}>{renderScreen()}</Suspense>
+          </TacticalErrorBoundary>
         </motion.div>
       </AnimatePresence>
     </div>

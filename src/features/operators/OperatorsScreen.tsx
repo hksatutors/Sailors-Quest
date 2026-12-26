@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ArrowLeft, Check, Crown, Sparkles, Star } from 'lucide-react';
 import { audioEngine } from '../../audio/audioEngine';
 import { FACTION_META, getOperatorDisplayUrl, MEDIA_ASSETS } from '../../config/assets';
@@ -21,6 +21,16 @@ export const OperatorsScreen: React.FC = () => {
   } = useGameStore();
 
   const [selectedOp, setSelectedOp] = useState<Operator | null>(inventory[0] || null);
+
+  useEffect(() => {
+    if (inventory.length === 0) return;
+    if (!selectedOp) {
+      setSelectedOp(inventory[0]);
+    } else {
+      const fresh = inventory.find((o) => o.cardId === selectedOp.cardId);
+      if (fresh && fresh !== selectedOp) setSelectedOp(fresh);
+    }
+  }, [inventory, selectedOp]);
 
   const activeKey = squadPresets.activeIndex === 2 ? 'preset2' : squadPresets.activeIndex === 3 ? 'preset3' : 'preset1';
   const activeIds = squadPresets[activeKey] || [];

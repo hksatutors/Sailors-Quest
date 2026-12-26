@@ -32,7 +32,7 @@ import {
 import { apiClient } from '../../api/client';
 import { audioEngine } from '../../audio/audioEngine';
 import { AmbientLightMotes } from '../../components/AmbientHudFx';
-import { DailyCheckInModal, shouldAutoOpenDailyCheckIn } from '../../components/DailyCheckInModal';
+import { DailyCheckInModal, getTodayDateKeyHK, shouldAutoOpenDailyCheckIn } from '../../components/DailyCheckInModal';
 import { LobbySpotlightTour } from '../../components/LobbySpotlightTour';
 import { PushReminderModal } from '../../components/PushReminderModal';
 import { RollingNumber } from '../../components/RollingNumber';
@@ -87,7 +87,6 @@ export const LobbyScreen: React.FC = () => {
   const [showSettingsModal, setShowSettingsModal] = useState(false);
   const [deleteReason, setDeleteReason] = useState('');
   const [deleteSent, setDeleteSent] = useState(false);
-  const [supplyClaiming, setSupplyClaiming] = useState(false);
   const [quickBossToggle, setQuickBossToggle] = useState(false);
   const [overdriveExpToggle, setOverdriveExpToggle] = useState(false);
   const [showQuickStations, setShowQuickStations] = useState(false);
@@ -135,7 +134,7 @@ export const LobbyScreen: React.FC = () => {
   const featuredTrust = featuredOp ? progress.operatorTrust[featuredOp.cardId] : null;
   const featuredImg = getOperatorDisplayUrl(featuredOp, progress.featuredSkinId);
 
-  const todayStr = new Date().toISOString().slice(0, 10);
+  const todayStr = getTodayDateKeyHK();
   const checkedInToday = progress.attendance.dates.includes(todayStr);
   const navObj = NAVIGATORS[navigatorId];
 
@@ -149,21 +148,6 @@ export const LobbyScreen: React.FC = () => {
     const line = lines[Math.floor(Math.random() * lines.length)];
     setOpSpeech(line);
     setTimeout(() => setOpSpeech(null), 4200);
-  };
-
-  const handleDailySupply = async () => {
-    setSupplyClaiming(true);
-    audioEngine.playSfx('click');
-    const res = await apiClient.claimDailySupply(user.studentId, Boolean(user.isGuest));
-    setSupplyClaiming(false);
-    if (res.alreadyClaimed) {
-      showToast('📦 今日補給箱已經領取，聽日再返嚟延續連勝！');
-    } else if (res.success) {
-      audioEngine.playSfx('clear');
-      if (res.coins !== undefined) setCoinsExact(res.coins);
-      else updateCoinsAndExp(res.reward || 100, 0);
-      showToast(`🎁 連登第 ${res.streak || 1} 日補給入帳：+${res.reward || 100} 信用點！`);
-    }
   };
 
   const handleRedeemPromo = async (e: React.FormEvent) => {
@@ -444,7 +428,6 @@ export const LobbyScreen: React.FC = () => {
             {/* 每日值班微條：補給＋空投密令＋每晚提醒＋保護罩 */}
             <div className="flex flex-wrap items-center gap-1.5">
               <button
-                disabled={supplyClaiming}
                 onClick={() => {
                   audioEngine.playSfx('click');
                   setShowDailyCheckIn(true);

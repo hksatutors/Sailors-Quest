@@ -79,8 +79,22 @@ export interface ActiveMissionLaunch {
   fromRogueliteRun?: boolean;
 }
 
+function getHkDateKey(offsetDays = 0): string {
+  const dt = new Date(Date.now() + offsetDays * 86400000);
+  try {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Hong_Kong',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(dt);
+  } catch {
+    return dt.toISOString().slice(0, 10);
+  }
+}
+
 function defaultProgress(studentId: string): PlayerProgress {
-  const monthKey = new Date().toISOString().slice(0, 7);
+  const monthKey = getHkDateKey(0).slice(0, 7);
   return {
     studentId,
     featuredOperatorId: '',
@@ -780,12 +794,12 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   },
 
   markDailyAttendance: () => {
-    const today = new Date().toISOString().slice(0, 10);
+    const today = getHkDateKey(0);
     const prog = structuredClone(get().progress);
     if (!prog.attendance.dates.includes(today)) {
       prog.attendance.dates.push(today);
-      const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
-      const twoDaysAgo = new Date(Date.now() - 2 * 86400000).toISOString().slice(0, 10);
+      const yesterday = getHkDateKey(-1);
+      const twoDaysAgo = getHkDateKey(-2);
       if (prog.attendance.dates.includes(yesterday)) {
         prog.attendance.streak = (prog.attendance.streak || 0) + 1;
       } else if (prog.attendance.dates.includes(twoDaysAgo) && prog.attendance.freezeRemaining > 0) {

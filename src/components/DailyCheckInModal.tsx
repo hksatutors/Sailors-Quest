@@ -109,24 +109,36 @@ export const DailyCheckInModal: React.FC<{
     haptics.stamp();
     audioEngine.playSfx('stamp');
 
-    const res = await apiClient.claimDailySupply(user.studentId, Boolean(user.isGuest));
-    setClaiming(false);
-    setClaimedToday(true);
-    markDailyClaimedToday(user.studentId);
-    markDailyCheckInSeen(user.studentId);
+    try {
+      const res = await apiClient.claimDailySupply(user.studentId, Boolean(user.isGuest));
+      setClaiming(false);
 
-    if (res.alreadyClaimed) {
-      showToast('今日簽到補給已領取，繼續推進今日任務！');
-    } else if (res.success) {
-      audioEngine.playSfx('clear');
-      markDailyAttendance();
-      if (res.coins !== undefined) setCoinsExact(res.coins);
-      else updateCoinsAndExp(res.reward || todayItem.reward, 0);
-      if (todayItem.bonusFreeze) grantStreakFreeze(1);
-      showToast(`第 ${currentCycleDay} 日簽到完成：+${res.reward || todayItem.reward} CR！`);
+      if (res.alreadyClaimed) {
+        setClaimedToday(true);
+        markDailyClaimedToday(user.studentId);
+        markDailyCheckInSeen(user.studentId);
+        showToast('今日簽到補給已領取，繼續推進今日任務！');
+        setTimeout(() => onClose(), 850);
+      } else if (res.success) {
+        setClaimedToday(true);
+        markDailyClaimedToday(user.studentId);
+        markDailyCheckInSeen(user.studentId);
+        audioEngine.playSfx('clear');
+        markDailyAttendance();
+        if (res.coins !== undefined) setCoinsExact(res.coins);
+        else updateCoinsAndExp(res.reward || todayItem.reward, 0);
+        if (todayItem.bonusFreeze) grantStreakFreeze(1);
+        showToast(`第 ${currentCycleDay} 日簽到完成：+${res.reward || todayItem.reward} CR！`);
+        setTimeout(() => onClose(), 950);
+      } else {
+        audioEngine.playSfx('wrong');
+        showToast('簽到連線失敗，請稍後再試！', true);
+      }
+    } catch {
+      setClaiming(false);
+      audioEngine.playSfx('wrong');
+      showToast('網絡連線異常，簽到未扣除，請再試一次！', true);
     }
-
-    setTimeout(() => onClose(), 950);
   };
 
   return (

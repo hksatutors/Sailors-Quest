@@ -127,7 +127,9 @@ class AudioEngine {
       onEnded?.();
       return;
     }
-    window.speechSynthesis.cancel();
+    const synth = window.speechSynthesis;
+    synth.cancel();
+    if (synth.paused) synth.resume();
     this.duckBgm();
     const utter = new SpeechSynthesisUtterance(text.replace(/[\[\]]/g, ''));
     utter.lang = 'en-US';
@@ -141,7 +143,15 @@ class AudioEngine {
       this.unduckBgm();
       onEnded?.();
     };
-    window.speechSynthesis.speak(utter);
+    // Chrome/Windows 已知特性：cancel() 後同幀立即 speak() 有機會被吞音，延遲 35ms 最穩陣！
+    setTimeout(() => {
+      try {
+        synth.speak(utter);
+      } catch {
+        this.unduckBgm();
+        onEnded?.();
+      }
+    }, 35);
   }
 
   public async playDirectUrl(
@@ -163,26 +173,28 @@ class AudioEngine {
     this.duckBgm();
     return new Promise((resolve) => {
       const player = this.voiceEl!;
+      let settled = false;
+      const failOnce = () => {
+        if (settled) return;
+        settled = true;
+        player.onerror = null;
+        player.onended = null;
+        this.unduckBgm();
+        onFallback?.();
+        resolve(false);
+      };
       player.removeAttribute('crossorigin');
       player.src = url;
       player.playbackRate = rate;
       player.onended = () => {
+        if (settled) return;
+        settled = true;
         this.unduckBgm();
         onEnded?.();
         resolve(true);
       };
-      player.onerror = () => {
-        player.onerror = null;
-        this.unduckBgm();
-        onFallback?.();
-        resolve(false);
-      };
-      player.play().catch(() => {
-        player.onerror = null;
-        this.unduckBgm();
-        onFallback?.();
-        resolve(false);
-      });
+      player.onerror = failOnce;
+      player.play().catch(failOnce);
     });
   }
 

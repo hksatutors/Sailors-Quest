@@ -223,10 +223,12 @@ export const TeacherConsoleScreen: React.FC = () => {
   // Tab 2: Listening ElevenLabs R2 Audio Audit & Backfill + 3.0 Demo R2 HEAD Audit
   const [audioAuditMode, setAudioAuditMode] = useState<'pool' | 'demo'>('pool');
   const [audioAudit, setAudioAudit] = useState<ListeningAudioAuditResult | null>(null);
+  const [audioAuditError, setAudioAuditError] = useState<string>('');
   const [auditingAudio, setAuditingAudio] = useState(false);
   const [audioSheetFilter, setAudioSheetFilter] = useState<'ALL' | 'Lounge_Orders' | 'Listening_Pool' | 'Weekly_Cases'>('ALL');
   const [backfillingAudio, setBackfillingAudio] = useState(false);
   const [demoAudioAudit, setDemoAudioAudit] = useState<DemoAudioAuditResult | null>(null);
+  const [demoAudioError, setDemoAudioError] = useState<string>('');
   const [auditingDemoAudio, setAuditingDemoAudio] = useState(false);
   const [demoAudioScope, setDemoAudioScope] = useState<'ALL' | 'SP' | 'JS' | 'HS'>('ALL');
   const [generatingDemoAudio, setGeneratingDemoAudio] = useState(false);
@@ -360,6 +362,7 @@ export const TeacherConsoleScreen: React.FC = () => {
 
   const handleAuditListeningAudio = async () => {
     setAuditingAudio(true);
+    setAudioAuditError('');
     if (isDemo) {
       setTimeout(() => {
         setAudioAudit({
@@ -396,10 +399,14 @@ export const TeacherConsoleScreen: React.FC = () => {
             : '✅ 太棒了！全部聆聽題目均已備齊 ElevenLabs R2 音檔！'
         );
       } else {
-        showToast(res.message || '掃描音檔失敗', true);
+        const msg = res.message || '掃描音檔失敗';
+        setAudioAuditError(msg);
+        showToast(msg, true);
       }
-    } catch {
-      showToast('連線失敗，請確認已推送最新 user-db 後端', true);
+    } catch (err) {
+      const msg = '連線失敗，請確認已推送並發布最新 user-db Web App 版本' + (err instanceof Error ? ` (${err.message})` : '');
+      setAudioAuditError(msg);
+      showToast(msg, true);
     } finally {
       setAuditingAudio(false);
     }
@@ -439,6 +446,7 @@ export const TeacherConsoleScreen: React.FC = () => {
 
   const handleAuditDemoAudio = async () => {
     setAuditingDemoAudio(true);
+    setDemoAudioError('');
     if (isDemo) {
       setTimeout(() => {
         setDemoAudioAudit({
@@ -474,10 +482,14 @@ export const TeacherConsoleScreen: React.FC = () => {
             : `✅ 全部 ${res.total} 段 3.0 Demo 音檔均已存在於 Cloudflare R2！`
         );
       } else {
-        showToast(res.message || '檢測 Demo 音檔失敗', true);
+        const msg = res.message || '檢測 Demo 音檔失敗';
+        setDemoAudioError(msg);
+        showToast(msg, true);
       }
-    } catch {
-      showToast('連線失敗，請確認 user-db 已發布最新 Web App 版本', true);
+    } catch (err) {
+      const msg = '連線失敗，請確認 user-db 已發布最新 Web App 版本' + (err instanceof Error ? ` (${err.message})` : '');
+      setDemoAudioError(msg);
+      showToast(msg, true);
     } finally {
       setAuditingDemoAudio(false);
     }
@@ -504,11 +516,15 @@ export const TeacherConsoleScreen: React.FC = () => {
       return;
     }
     try {
+      setDemoAudioError('');
       const res = await apiClient.adminGenerateDemoAudio(adminPin, demoAudioScope, 5);
+      if (!res.success) setDemoAudioError(res.message || '補生失敗');
       showToast(res.message || (res.success ? '已補生 Demo 音檔' : '補生失敗'), !res.success);
       await handleAuditDemoAudio();
-    } catch {
-      showToast('補生逾時或連線異常，請再按一次繼續（已上 R2 的會自動跳過）', true);
+    } catch (err) {
+      const msg = '補生逾時或連線異常，請再按一次繼續（已上 R2 的會自動跳過）' + (err instanceof Error ? ` (${err.message})` : '');
+      setDemoAudioError(msg);
+      showToast(msg, true);
     } finally {
       setGeneratingDemoAudio(false);
     }
@@ -1659,12 +1675,24 @@ export const TeacherConsoleScreen: React.FC = () => {
                             : 'border-white/15 bg-black/50 text-slate-300 hover:border-amber-400/50'
                         }`}
                       >
-                        🎙️ 3.0 訪客試玩 Demo 音檔實查（30 段 R2 HEAD）
+                        🎙️ 3.0 訪客試玩 Demo 音檔實查（30 段 R2 檢測）
                       </button>
                     </div>
                   </div>
 
-                  {audioAuditMode === 'pool' ? (
+                  {audioAuditMode === 'pool' && audioAuditError && (
+                  <div className="bg-rose-950/50 border border-rose-500/60 px-3.5 py-2.5 text-xs text-rose-200 font-bold">
+                    ❌ {audioAuditError}
+                  </div>
+                )}
+
+                {audioAuditMode === 'demo' && demoAudioError && (
+                  <div className="bg-rose-950/50 border border-rose-500/60 px-3.5 py-2.5 text-xs text-rose-200 font-bold">
+                    ❌ {demoAudioError}
+                  </div>
+                )}
+
+                {audioAuditMode === 'pool' ? (
                     <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
@@ -1718,6 +1746,18 @@ export const TeacherConsoleScreen: React.FC = () => {
                     </div>
                   )}
                 </div>
+
+                {audioAuditMode === 'pool' && audioAuditError && (
+                  <div className="bg-rose-950/50 border border-rose-500/60 px-3.5 py-2.5 text-xs text-rose-200 font-bold">
+                    ❌ {audioAuditError}
+                  </div>
+                )}
+
+                {audioAuditMode === 'demo' && demoAudioError && (
+                  <div className="bg-rose-950/50 border border-rose-500/60 px-3.5 py-2.5 text-xs text-rose-200 font-bold">
+                    ❌ {demoAudioError}
+                  </div>
+                )}
 
                 {audioAuditMode === 'pool' ? (
                   !audioAudit ? (

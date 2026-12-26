@@ -155,14 +155,43 @@ export interface AdminOverviewData {
   reports: AdminReportItem[];
 }
 
+const LONG_GAS_ACTIONS = new Set([
+  'adminGenerateUnitV3',
+  'adminExtractMaterialV3',
+  'adminMigrateGrammarV3',
+  'adminMigrateListeningV3',
+  'adminBackfillListeningAudio',
+  'adminGenerateDemoAudio',
+  'adminAuditDemoAudio',
+  'adminAuditListeningAudio',
+]);
+
 async function postGas<T = Record<string, unknown>>(payload: Record<string, unknown>): Promise<T> {
-  const res = await fetch(API_URL, {
-    method: 'POST',
-    headers: { 'Content-Type': 'text/plain' },
-    body: JSON.stringify(payload),
-  });
-  const text = await res.text();
-  return JSON.parse(text) as T;
+  const action = String(payload.action || '');
+  const timeoutMs = LONG_GAS_ACTIONS.has(action) ? 120000 : 28000;
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(API_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain' },
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    });
+    const text = await res.text();
+    try {
+      return JSON.parse(text) as T;
+    } catch {
+      throw new Error(`伺服器回傳非 JSON 格式 (HTTP ${res.status})`);
+    }
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw new Error('伺服器連線逾時，請檢查網絡後重試');
+    }
+    throw err;
+  } finally {
+    window.clearTimeout(timer);
+  }
 }
 
 export const apiClient = {

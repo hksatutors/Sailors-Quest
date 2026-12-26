@@ -94,7 +94,7 @@ export const AchievementsScreen: React.FC = () => {
     ctx.fillStyle = '#00e5ff';
     ctx.font = 'bold 34px monospace';
     ctx.textAlign = 'center';
-    ctx.fillText("N.O.A.H. // SAILORS' QUEST 2.0", canvas.width / 2, 130);
+    ctx.fillText("N.O.A.H. // SAILORS' QUEST 3.0", canvas.width / 2, 130);
 
     ctx.fillStyle = '#f1c40f';
     ctx.font = 'bold 28px monospace';

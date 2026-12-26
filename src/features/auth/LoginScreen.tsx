@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import { ArrowRight, KeyRound, RefreshCw, ShieldCheck, Terminal, User, Volume2 } from 'lucide-react';
 import { audioEngine } from '../../audio/audioEngine';
+import { PATCH_VERSION } from '../../components/UpdateNoticeModal';
 import { MEDIA_ASSETS, NAVIGATORS } from '../../config/assets';
 import { useGameStore } from '../../stores/useGameStore';
 import type { MoodOption } from '../../types/game';
@@ -106,7 +107,7 @@ export const LoginScreen: React.FC = () => {
             <span className="font-tech text-[11px] tracking-[0.2em] text-cyan-300 font-bold">
               // CAPTAIN AUTHENTICATION
             </span>
-            <span className="font-tech text-[10px] text-amber-300 font-bold">v3.0.1</span>
+            <span className="font-tech text-[10px] text-amber-300 font-bold">{PATCH_VERSION}</span>
           </div>
 
           <form onSubmit={handleLogin} className="space-y-3">
@@ -139,7 +140,7 @@ export const LoginScreen: React.FC = () => {
                 onChange={(e) => setMood(e.target.value as MoodOption)}
                 className="bg-transparent text-xs font-bold text-cyan-200 focus:outline-none text-right flex-1"
               >
-                <option value="好有鬥志" className="bg-slate-950">🤩 好有鬥志（標準節奏）</option>
+                <option value="好有鬥志" className="bg-slate-950">🤩 好有鬥志（+20% EXP 衝勁加成）</option>
                 <option value="正正常常" className="bg-slate-950">🙂 正正常常（平衡執勤）</option>
                 <option value="攰到抽筋" className="bg-slate-950">😮‍💨 攰到抽筋（+30% 限時）</option>
                 <option value="壓力爆煲" className="bg-slate-950">🤯 壓力爆煲（+30% 減壓）</option>
