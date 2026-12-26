@@ -87,6 +87,37 @@ export interface AdminReportItem {
   status: string;
 }
 
+export interface ListeningAudioSheetSummary {
+  sheetName: 'Lounge_Orders' | 'Listening_Pool' | 'Weekly_Cases';
+  displayName: string;
+  total: number;
+  r2Ok: number;
+  driveOnly: number;
+  missing: number;
+}
+
+export interface ListeningAudioMissingItem {
+  sheetName: 'Lounge_Orders' | 'Listening_Pool' | 'Weekly_Cases';
+  rowIndex: number;
+  id: string;
+  level: string;
+  module: string;
+  label: string;
+  status: 'MISSING' | 'DRIVE_ONLY';
+  hasDialogue: boolean;
+}
+
+export interface ListeningAudioAuditResult {
+  success: boolean;
+  message?: string;
+  r2Configured?: boolean;
+  totalR2Ok: number;
+  totalDriveOnly: number;
+  totalMissing: number;
+  summary: ListeningAudioSheetSummary[];
+  missingItems: ListeningAudioMissingItem[];
+}
+
 export interface AdminOverviewData {
   todayStr: string;
   weekKey: string;
@@ -1031,6 +1062,33 @@ export const apiClient = {
     }>({
       action: 'adminDedupeGateReports',
       adminPin,
+    });
+  },
+
+  async adminAuditListeningAudio(adminPin: string): Promise<ListeningAudioAuditResult> {
+    return postGas<ListeningAudioAuditResult>({
+      action: 'adminAuditListeningAudio',
+      adminPin,
+    });
+  },
+
+  async adminBackfillListeningAudio(
+    adminPin: string,
+    sheetName: 'ALL' | 'Lounge_Orders' | 'Listening_Pool' | 'Weekly_Cases' = 'ALL',
+    maxCount = 5
+  ) {
+    return postGas<{
+      success: boolean;
+      processed?: number;
+      failed?: number;
+      remaining?: number;
+      logs?: string[];
+      message?: string;
+    }>({
+      action: 'adminBackfillListeningAudio',
+      adminPin,
+      sheetName,
+      maxCount,
     });
   },
 

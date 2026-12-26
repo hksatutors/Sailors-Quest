@@ -1,112 +1,312 @@
-import React, { useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
-  AlertTriangle,
-  ArrowLeft,
   ArrowRight,
-  Award,
-  BookOpen,
   Check,
   CheckCircle2,
   Coffee,
   Compass,
+  Eye,
+  EyeOff,
   Gift,
-  Headphones,
+  Play,
   Radio,
-  ScrollText,
   ShieldAlert,
   Snowflake,
   Sparkles,
-  Store,
-  Users,
   Volume2,
   Zap,
 } from 'lucide-react';
 import { audioEngine } from '../../audio/audioEngine';
 import { AmbientLightMotes } from '../../components/AmbientHudFx';
+import { CombatJuiceOverlay, type HitBurstEvent } from '../../components/CombatJuiceFx';
+import { AirlockShutterOverlay, CrystalTumblerSvg } from '../../components/GameProps';
 import { FACTION_META, NAVIGATORS } from '../../config/assets';
 import { useGameStore } from '../../stores/useGameStore';
+import type { LevelGroup } from '../../types/game';
 import { haptics } from '../../utils/haptics';
 
-const TOTAL_STEPS = 7;
+interface OnboardingPack {
+  badge: string;
+  welcomeSub: string;
+  welcomeBody: string;
+  radio: {
+    channel: string;
+    lineBefore: string;
+    lineAfter: string;
+    speechLine: string;
+    answer: string;
+    options: Array<{ word: string; pos: string }>;
+    taskPrompt: string;
+    wrongTip: string;
+    successMsg: string;
+  };
+  gate: {
+    words: string[];
+    flawIdx: number;
+    flawWord: string;
+    fixText: string;
+    taskPrompt: string;
+    wrongApproveTip: string;
+    wrongMarkTip: string;
+    successMsg: string;
+  };
+  lounge: {
+    spokenScript: string;
+    subtitleDisplay: string;
+    requiredBase: 'cyan_mint' | 'amber_roast' | 'berry_spark';
+    requiredSpec: 'iced' | 'hot';
+    taskPrompt: string;
+    wrongTip: string;
+    successMsg: string;
+    defaultSubtitleOn: boolean;
+  };
+}
 
-const STEP_META = [
-  { code: '01 // WELCOME', title: 'N.O.A.H. 3.0 艦長入職簡報', bg: './scenes/radio_bridge.jpg' },
-  { code: '02 // VOCAB', title: '實戰體驗①：無線電求生', bg: './scenes/radio_bridge.jpg' },
-  { code: '03 // GRAMMAR', title: '實戰體驗②：歸艦閘口捉假員', bg: './scenes/airlock_booth.jpg' },
-  { code: '04 // LISTENING', title: '實戰體驗③：深夜神經調配室', bg: './scenes/neural_lounge.jpg' },
-  { code: '05 // EXPEDITION', title: '兩大冒險：死海星圖與每週懸案', bg: './scenes/crime_scene_starport.jpg' },
-  { code: '06 // ARK DECK', title: '艦橋六大設施與日常養成', bg: './scenes/radio_bridge.jpg' },
-  { code: '07 // READY', title: '選定駐艦幹員・領取導覽補給', bg: './scenes/radio_bridge.jpg' },
-] as const;
+/**
+ * 🎓 三學段專屬 3.0 互動教學題庫（高小 SP / 初中 JS / 高中 HS 完全分齡！）
+ * - 高小 SP：溫暖鼓勵、簡單核心生字、基本過去式破綻、預設開啟輔助字幕
+ * - 初中 JS：科幻戰術節奏、實用動詞、被動語態破綻、考驗中途改口陷阱
+ * - 高中 HS：DSE 進階語境、高頻進階動詞、Despite of 經典失分位、反諷改口陷阱
+ */
+const ONBOARDING_BY_LEVEL: Record<LevelGroup, OnboardingPack> = {
+  SP: {
+    badge: '高小啟航班 // SP (P4–P6)',
+    welcomeSub: '每日玩 3 分鐘，英文越玩越叻！',
+    welcomeBody:
+      '歡迎加入 N.O.A.H. 方舟！以後唔使死記硬背，每日玩 3 分鐘【無線電救隊友】、【閘口捉假幹員】同【深夜調飲品】，就可以免費儲信用點抽幹員同換中心真實禮物！',
+    radio: {
+      channel: 'CH-01 ALPHA // STORM RESCUE',
+      lineBefore: 'Captain! Please ',
+      lineAfter: ' our ship before the big storm arrives!',
+      speechLine: 'Captain! Please blank our ship before the big storm arrives!',
+      answer: 'protect',
+      options: [
+        { word: 'protect', pos: 'v. 動詞' },
+        { word: 'collect', pos: 'v. 動詞' },
+        { word: 'borrow', pos: 'v. 動詞' },
+        { word: 'whisper', pos: 'v. 動詞' },
+      ],
+      taskPrompt: '點擊意思係「保護」嘅英文晶片，即刻拯救前線隊友！',
+      wrongTip: '提示：大風暴要嚟喇，我哋要「保護 (protect)」飛船！再試一次！',
+      successMsg: '太叻喇！護盾即時啟動，成功保護飛船！',
+    },
+    gate: {
+      words: ['Yesterday', 'I', 'did', 'went', 'to', 'the', 'space', 'camp.'],
+      flawIdx: 3,
+      flawWord: 'went',
+      fixText: 'Yesterday I went / did not go to the space camp.',
+      taskPrompt: '試玩：先點擊／用紅筆劃過寫錯咗嘅動詞，再拍下紅色【ARREST】捉假幹員！',
+      wrongApproveTip: '等等！睇真啲 "did went" —— 呢位係文法寫錯嘅假幹員，要先劃出 "went" 再按紅色 ARREST！',
+      wrongMarkTip: '提提你：先點擊報告入面寫錯嘅 "went"（did 後面唔可以跟 went），再按紅色 ARREST！',
+      successMsg: '眼力一流！did 後面要用原形動詞，假幹員即場被拉閘拘捕！',
+    },
+    lounge: {
+      spokenScript: 'Hello! Give me Cryo Mint... oh wait! Change to Berry Spark, and make it iced please!',
+      subtitleDisplay: '「Hello! Give me Cryo Mint... oh wait! Change to Berry Spark, and make it iced please!」',
+      requiredBase: 'berry_spark',
+      requiredSpec: 'iced',
+      taskPrompt: '先按右側【聽客人點單】，留意佢中途改咗口想要邊款飲品，再揀齊基底＋冰熱上杯！',
+      wrongTip: '再聽清楚後半句："oh wait! Change to Berry Spark, and make it iced!"（星雲漿果＋加冰）',
+      successMsg: '好味！你成功聽出客人中途改口，調出滿分特飲！',
+      defaultSubtitleOn: true,
+    },
+  },
+  JS: {
+    badge: '初中戰術部 // JS (S1–S3)',
+    welcomeSub: '3 分鐘沉浸實戰，零課金抽幹員換實物獎！',
+    welcomeBody:
+      '2040 年「巴別塔病毒」鎖死全球語言數據。作為 N.O.A.H. 小隊艦長，你將透過每日 3–5 分鐘嘅無線電求生、閘口捉假幹員、深夜調配室與偵探懸案奪回英文，並用信用點免費招募 SSR 幹員！',
+    radio: {
+      channel: 'CH-01 ALPHA // STORM ALERT',
+      lineBefore: 'Captain! Storm approaching— ',
+      lineAfter: ' the launch bay now!',
+      speechLine: 'Captain! Storm approaching! Blank the launch bay now!',
+      answer: 'evacuate',
+      options: [
+        { word: 'evacuate', pos: 'v.' },
+        { word: 'celebrate', pos: 'v.' },
+        { word: 'hesitate', pos: 'v.' },
+        { word: 'decorate', pos: 'v.' },
+      ],
+      taskPrompt: '選出意思為「撤離、疏散」的指令晶片空投前線！',
+      wrongTip: '提示：暴風逼近，需要即時「撤離」發射艙（evacuate）！',
+      successMsg: 'DIRECT HIT！發射艙隊員已安全撤離！',
+    },
+    gate: {
+      words: ['The', 'hull', 'log', 'was', 'been', 'repaired', 'safely.'],
+      flawIdx: 4,
+      flawWord: 'been',
+      fixText: 'The hull log was repaired safely.',
+      taskPrompt: '用手指劃過或點擊多餘的文法破綻字，再拍下紅色【ARREST】拉閘拘捕！',
+      wrongApproveTip: '警報！報告出現 "was been repaired" 破綻——先劃出多餘字 "been"，再拍紅色 ARREST！',
+      wrongMarkTip: '先用紅筆點擊／劃出多餘的 "been"，再按下紅色 ARREST 印章！',
+      successMsg: '破綻揭穿！過去被動式是 "was repaired"，多出的 "been" 暴露了假幹員！',
+    },
+    lounge: {
+      spokenScript: 'Give me Cryo Mint... actually wait, switch to Amber Espresso, and make it iced please!',
+      subtitleDisplay: '「Give me Cryo Mint... actually wait, switch to Amber Espresso, and make it iced please!」',
+      requiredBase: 'amber_roast',
+      requiredSpec: 'iced',
+      taskPrompt: '點擊【收聽點單】留意改口陷阱，揀齊正確基底與冰熱規格再推杯！',
+      wrongTip: '留意客人中途改口："actually wait, switch to Amber Espresso, and make it iced!"',
+      successMsg: 'PERFECT POUR！準確識破改口陷阱，客人極度滿意！',
+      defaultSubtitleOn: false,
+    },
+  },
+  HS: {
+    badge: '高中精銳組 // HS (S4–S6 DSE)',
+    welcomeSub: '高壓 DSE 實戰手感・3 分鐘極速刷分！',
+    welcomeBody:
+      '歡迎登艦！N.O.A.H. 3.0 將 DSE 核心詞彙、高頻失分文法與聆聽語氣陷阱融入 3–5 分鐘實景任務。完成下面 30 秒極速實戰演練，即領 +150 CR 開啟你嘅第一抽！',
+    radio: {
+      channel: 'CH-01 ALPHA // AI CONTAINMENT',
+      lineBefore: 'Strict audits were introduced to ',
+      lineAfter: ' the risks of rogue algorithms.',
+      speechLine: 'Strict audits were introduced to blank the risks of rogue algorithms.',
+      answer: 'mitigate',
+      options: [
+        { word: 'mitigate', pos: 'v.' },
+        { word: 'exaggerate', pos: 'v.' },
+        { word: 'fabricate', pos: 'v.' },
+        { word: 'hesitate', pos: 'v.' },
+      ],
+      taskPrompt: '空投意思為「緩解、減輕風險」的高頻核心動詞！',
+      wrongTip: '提示：語境需要「緩解／減輕」風險——正確指令為 mitigate！',
+      successMsg: 'SIGNAL LOCKED！精準投放 DSE 核心詞彙 mitigate！',
+    },
+    gate: {
+      words: ['Despite', 'of', 'the', 'red', 'alert,', 'the', 'shuttle', 'launched.'],
+      flawIdx: 1,
+      flawWord: 'of',
+      fixText: 'Despite the red alert, the shuttle launched.',
+      taskPrompt: '找出 DSE 經典多餘介詞破綻，紅筆劃出後立即拍下【ARREST】！',
+      wrongApproveTip: '失守警告！"Despite of" 係典型文法錯誤——先劃走多餘的 "of"，再按 ARREST！',
+      wrongMarkTip: '提示："Despite" 後面不可加 "of"（要寫 Despite 或 In spite of），先點劃 "of" 再拘捕！',
+      successMsg: 'IMPOSTOR CONTAINED！成功攔截 DSE 經典陷阱 "Despite of"！',
+    },
+    lounge: {
+      spokenScript:
+        "Sure, bring me a hot Berry Spark—just kidding, I'm overheating! Make it an iced Amber Espresso instead.",
+      subtitleDisplay:
+        "「Sure, bring me a hot Berry Spark—just kidding, I'm overheating! Make it an iced Amber Espresso instead.」",
+      requiredBase: 'amber_roast',
+      requiredSpec: 'iced',
+      taskPrompt: '點擊【收聽點單】聽清語氣反轉與最終要求，配齊飲品即刻上杯！',
+      wrongTip: '留意反諷轉折："just kidding, I\'m overheating! Make it an iced Amber Espresso instead."',
+      successMsg: 'PERFECT POUR！完美捕捉語氣反轉與細節修正！',
+      defaultSubtitleOn: false,
+    },
+  },
+};
 
 const MINI_LOUNGE_BASES = [
-  { id: 'cyan_mint', labelEn: 'Cryo Mint', labelZh: '冰藍薄荷', img: './scenes/elixir_cyan.jpg', color: '#22d3ee' },
-  { id: 'amber_roast', labelEn: 'Amber Espresso', labelZh: '琥珀濃萃', img: './scenes/elixir_amber.jpg', color: '#f59e0b' },
-  { id: 'berry_spark', labelEn: 'Nebula Tonic', labelZh: '星雲漿果', img: './scenes/elixir_berry.jpg', color: '#e879f9' },
+  { id: 'cyan_mint' as const, labelEn: 'Cryo Mint', labelZh: '冰藍薄荷', img: './scenes/elixir_cyan.jpg', color: '#22d3ee' },
+  { id: 'amber_roast' as const, labelEn: 'Amber Espresso', labelZh: '琥珀濃萃', img: './scenes/elixir_amber.jpg', color: '#f59e0b' },
+  { id: 'berry_spark' as const, labelEn: 'Nebula Tonic', labelZh: '星雲漿果', img: './scenes/elixir_berry.jpg', color: '#e879f9' },
 ];
 
 /**
- * 🚀《Sailors' Quest 3.0》全功能互動新手／升級導覽 (GoldenOnboarding)
- * - 凡於 User_DB Player_Data.Tutorial_V3_Done 未標記為 TRUE 之所有新舊玩家，登入時自動啟動
- * - 7 步互動式體驗涵蓋：三大 3.0 實景玩法試玩（無線電／閘口／調配室）＋ 星圖 Roguelite ＋ 每週偵探懸案 ＋ 艦橋全部功能
- * - 完成後自動寫入 User_DB Tutorial_V3_Done = TRUE 並派發一次性 +150 CR 補給
+ * 🚀《Sailors' Quest 3.0》極速 3 步分齡實戰導覽 (GoldenOnboarding V2)
+ * - 徹底告別 7 步長篇文字簡報！精簡為 60 秒內完成嘅 3 大步：
+ *   Step 0：雙副官分齡簡報（SP / JS / HS 各自口吻與題庫）
+ *   Step 1：30 秒三線實景連戰（生字 ➔ 文法紅筆劃字 ➔ 聆聽水晶杯；帶真實爆擊特效＋答中自動過場！）
+ *   Step 2：選定駐艦幹員 ＋ 領取 +150 CR ➔ 立即於真實艦橋啟動聚光燈導覽（帶做第一抽！）
  */
 export const GoldenOnboarding: React.FC = () => {
   const {
     user,
+    levelGroup,
     inventory,
+    setDemoLevelGroup,
     setFeaturedOperator,
     completeOnboardingV3,
     setView,
     showToast,
   } = useGameStore();
 
-  const [step, setStep] = useState(0);
-  const [finishing, setFinishing] = useState(false);
+  const effectiveLevel: LevelGroup = levelGroup || 'JS';
+  const pack = useMemo(() => ONBOARDING_BY_LEVEL[effectiveLevel], [effectiveLevel]);
 
-  // Step 1: Radio Ops mini-trial
+  const [step, setStep] = useState<0 | 1 | 2>(0);
+  const [trialStage, setTrialStage] = useState<0 | 1 | 2>(0); // 0=Radio, 1=Gate, 2=Lounge
+  const [finishing, setFinishing] = useState(false);
+  const [hitBurst, setHitBurst] = useState<HitBurstEvent | null>(null);
+
+  // Stage 0: Radio
   const [radioDone, setRadioDone] = useState(false);
 
-  // Step 2: Gate Inspector mini-trial
+  // Stage 1: Gate (with real crimson ink slash trail!)
   const [gateMarkedIdx, setGateMarkedIdx] = useState<number | null>(null);
   const [gateDone, setGateDone] = useState(false);
-  const gateWords = ['The', 'hull', 'log', 'was', 'been', 'repaired', 'safely.'];
+  const [trail, setTrail] = useState<Array<{ x: number; y: number }>>([]);
+  const slashingRef = useRef(false);
+  const paperRef = useRef<HTMLDivElement | null>(null);
+  const wordRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
-  // Step 3: Neural Lounge mini-trial
+  // Stage 2: Lounge (with real CrystalTumblerSvg & non-spoiler audio!)
   const [loungeBase, setLoungeBase] = useState<string>('');
   const [loungeSpec, setLoungeSpec] = useState<string>('');
+  const [loungeListened, setLoungeListened] = useState(false);
+  const [loungeShowScript, setLoungeShowScript] = useState(pack.lounge.defaultSubtitleOn);
   const [loungeDone, setLoungeDone] = useState(false);
 
-  // Step 6: Featured operator pick
+  // Step 2: Featured operator
   const [pickedCardId, setPickedCardId] = useState(inventory[0]?.cardId || '');
 
   const isReplay = Boolean(user?.tutorialCompleted);
-  const curMeta = STEP_META[step];
 
-  const goNext = () => {
-    haptics.tap();
-    audioEngine.playSfx('ui_tab');
-    setStep((s) => Math.min(TOTAL_STEPS - 1, s + 1));
+  const resetTrialForLevel = (nextLvl: LevelGroup) => {
+    setDemoLevelGroup(nextLvl);
+    setRadioDone(false);
+    setGateMarkedIdx(null);
+    setGateDone(false);
+    setLoungeBase('');
+    setLoungeSpec('');
+    setLoungeListened(false);
+    setLoungeShowScript(ONBOARDING_BY_LEVEL[nextLvl].lounge.defaultSubtitleOn);
+    setLoungeDone(false);
   };
 
-  const goPrev = () => {
-    haptics.tap();
-    audioEngine.playSfx('ui_tab');
-    setStep((s) => Math.max(0, s - 1));
+  const triggerBurst = (headline: string, coinGain: number, tone: 'cyan' | 'amber' | 'rose' = 'cyan') => {
+    setHitBurst({
+      id: Date.now(),
+      headline,
+      expGain: 60,
+      coinGain,
+      combo: trialStage + 1,
+      tone,
+    });
+    setTimeout(() => setHitBurst(null), 650);
   };
 
   const handleRadioPick = (word: string) => {
     if (radioDone) return;
-    if (word === 'evacuate') {
+    if (word.toLowerCase() === pack.radio.answer.toLowerCase()) {
       haptics.critical();
       audioEngine.playSfx('hit_critical');
       setRadioDone(true);
+      triggerBurst('DIRECT HIT!!', 40, 'cyan');
+      setTimeout(() => {
+        setTrialStage(1);
+      }, 950);
     } else {
       haptics.warning();
       audioEngine.playSfx('wrong');
-      showToast('提示：暴風逼近，需要叫隊員「撤離」發射艙（evacuate）！', true);
+      showToast(pack.radio.wrongTip, true);
     }
+  };
+
+  const findWordAt = (clientX: number, clientY: number): number | null => {
+    for (let i = 0; i < wordRefs.current.length; i++) {
+      const el = wordRefs.current[i];
+      if (!el) continue;
+      const r = el.getBoundingClientRect();
+      if (clientX >= r.left - 4 && clientX <= r.right + 4 && clientY >= r.top - 4 && clientY <= r.bottom + 4) {
+        return i;
+      }
+    }
+    return null;
   };
 
   const handleGateVerdict = (verdict: 'APPROVE' | 'ARREST') => {
@@ -114,40 +314,46 @@ export const GoldenOnboarding: React.FC = () => {
     if (verdict === 'APPROVE') {
       haptics.warning();
       audioEngine.playSfx('wrong');
-      showToast('留意報告入面嘅 "was been repaired" —— 呢位係文法露出馬腳嘅假幹員，要先劃出 been 再拘捕！', true);
+      showToast(pack.gate.wrongApproveTip, true);
       return;
     }
-    if (gateMarkedIdx !== 4) {
+    if (gateMarkedIdx !== pack.gate.flawIdx) {
       haptics.warning();
       audioEngine.playSfx('wrong');
-      showToast('先點擊報告入面多餘嘅文法破綻字 "been"，再拍下紅色 ARREST 印章！', true);
+      showToast(pack.gate.wrongMarkTip, true);
       return;
     }
     haptics.critical();
     audioEngine.playSfx('shutter_slam');
     audioEngine.playSfx('hit_critical');
     setGateDone(true);
+    triggerBurst('IMPOSTOR EXPOSED!!', 50, 'rose');
+    setTimeout(() => {
+      setTrialStage(2);
+    }, 1050);
   };
 
   const playLoungeDemoAudio = () => {
-    audioEngine.playWebSpeech(
-      'Give me Cryo Mint... actually wait, switch to Amber Espresso, and make it iced please!',
-      0.95,
-      'Female'
-    );
+    haptics.tap();
+    setLoungeListened(true);
+    audioEngine.playWebSpeech(pack.lounge.spokenScript, effectiveLevel === 'SP' ? 0.9 : 0.96, 'Female');
   };
 
   const handleLoungeServe = () => {
     if (loungeDone) return;
-    if (loungeBase === 'amber_roast' && loungeSpec === 'iced') {
+    if (loungeBase === pack.lounge.requiredBase && loungeSpec === pack.lounge.requiredSpec) {
       haptics.critical();
       audioEngine.playSfx('drink_slide');
       audioEngine.playSfx('clear');
       setLoungeDone(true);
+      triggerBurst('PERFECT POUR!!', 60, 'amber');
+      setTimeout(() => {
+        setStep(2);
+      }, 1050);
     } else {
       haptics.warning();
       audioEngine.playSfx('wrong');
-      showToast('留意客人中途改口："actually wait, switch to Amber Espresso, and make it iced!"', true);
+      showToast(pack.lounge.wrongTip, true);
     }
   };
 
@@ -162,35 +368,70 @@ export const GoldenOnboarding: React.FC = () => {
     setFinishing(false);
   };
 
+  const bgImage =
+    step === 1
+      ? trialStage === 0
+        ? './scenes/radio_bridge.jpg'
+        : trialStage === 1
+        ? './scenes/airlock_booth.jpg'
+        : './scenes/neural_lounge.jpg'
+      : './scenes/radio_bridge.jpg';
+
+  const headerTitle =
+    step === 0
+      ? 'N.O.A.H. 3.0 艦長啟航簡報'
+      : step === 1
+      ? trialStage === 0
+        ? '實戰演練 1/3：無線電求生（生字）'
+        : trialStage === 1
+        ? '實戰演練 2/3：歸艦閘口捉假員（文法）'
+        : '實戰演練 3/3：深夜調配室（聆聽）'
+      : '選定看板幹員・登陸艦橋';
+
+  const polyPoints = trail.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+  const selectedBaseObj = MINI_LOUNGE_BASES.find((b) => b.id === loungeBase);
+
   return (
     <div className="relative h-full w-full flex flex-col bg-[#040912] text-slate-100 overflow-hidden">
-      {/* 動態對應每個關卡教學的實景手繪背景 */}
       <img
-        src={curMeta.bg}
-        alt="Tutorial Backdrop"
+        src={bgImage}
+        alt="Onboarding Backdrop"
         className="fixed inset-0 h-full w-full object-cover opacity-35 transition-opacity duration-500 pointer-events-none"
       />
-      <div className="fixed inset-0 bg-gradient-to-b from-[#040912]/90 via-[#050d1a]/75 to-[#03070f]/95 pointer-events-none" />
-      <div className="fixed inset-0 hud-grid-overlay pointer-events-none opacity-45" />
-      <AmbientLightMotes tone={step === 3 ? 'amber' : 'cyan'} />
+      <div className="fixed inset-0 bg-gradient-to-b from-[#040912]/88 via-[#050d1a]/72 to-[#03070f]/95 pointer-events-none" />
+      <div className="fixed inset-0 hud-grid-overlay pointer-events-none opacity-40" />
+      <AmbientLightMotes tone={step === 1 && trialStage === 2 ? 'amber' : 'cyan'} />
+      <CombatJuiceOverlay burst={hitBurst} />
 
-      {/* 頂部進度條與步驟指標 */}
-      <header className="relative z-20 px-4 pt-3 pb-2 safe-top max-w-2xl w-full mx-auto space-y-2">
+      {/* 精簡 3 步頂部進度列 */}
+      <header className="relative z-20 shrink-0 px-4 pt-3 pb-2 safe-top max-w-xl w-full mx-auto space-y-2">
         <div className="flex items-center justify-between gap-2">
-          <div>
-            <div className="font-tech text-[10px] tracking-[0.24em] text-cyan-300 font-bold">
-              {curMeta.code} · STEP {step + 1}/{TOTAL_STEPS}
+          <div className="min-w-0">
+            <div className="font-tech text-[10px] tracking-[0.22em] text-cyan-300 font-bold truncate">
+              {pack.badge} · STEP {step + 1}/3
             </div>
-            <h1 className="font-display text-sm sm:text-base font-black text-white tracking-wide">
-              {curMeta.title}
+            <h1 className="font-display text-sm sm:text-base font-black text-white tracking-wide truncate">
+              {headerTitle}
             </h1>
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1.5 shrink-0">
             {!isReplay && (
               <span className="border border-amber-400/50 bg-amber-400/15 px-2 py-1 font-tech text-[10px] font-black text-amber-300">
-                完成送 +150 CR
+                +150 CR
               </span>
+            )}
+            {step === 1 && (
+              <button
+                type="button"
+                onClick={() => {
+                  haptics.tap();
+                  setStep(2);
+                }}
+                className="border border-white/15 bg-black/55 px-2 py-1 font-tech text-[10px] text-slate-300 hover:text-white"
+              >
+                略過演練
+              </button>
             )}
             {isReplay && (
               <button
@@ -204,15 +445,11 @@ export const GoldenOnboarding: React.FC = () => {
           </div>
         </div>
 
-        {/* 7 格分段進度條 */}
-        <div className="grid grid-cols-7 gap-1.5">
-          {STEP_META.map((m, idx) => (
-            <button
-              key={m.code}
-              type="button"
-              onClick={() => {
-                if (isReplay || idx <= step) setStep(idx);
-              }}
+        {/* 3 段簡潔進度條 */}
+        <div className="grid grid-cols-3 gap-2">
+          {[0, 1, 2].map((idx) => (
+            <div
+              key={idx}
               className={`h-1.5 transition-all ${
                 idx < step
                   ? 'bg-emerald-400'
@@ -220,21 +457,20 @@ export const GoldenOnboarding: React.FC = () => {
                   ? 'bg-cyan-400 shadow-[0_0_10px_#00e5ff]'
                   : 'bg-white/15'
               }`}
-              aria-label={`Step ${idx + 1}`}
             />
           ))}
         </div>
       </header>
 
-      {/* 主互動內容區 */}
-      <main className="relative z-20 flex-1 overflow-y-auto px-4 py-2 max-w-2xl w-full mx-auto flex flex-col justify-center">
+      {/* 主互動舞台 */}
+      <main className="relative z-20 flex-1 min-h-0 overflow-y-auto px-4 py-2 max-w-xl w-full mx-auto flex flex-col justify-center">
         <AnimatePresence mode="wait">
           {/* ==============================================================
-           * STEP 0: 歡迎簡報 & 3.0 核心循環
+           * STEP 0: 雙副官分齡歡迎簡報（15 秒即入實戰）
            * ============================================================ */}
           {step === 0 && (
             <motion.div
-              key="s0"
+              key="step0"
               initial={{ opacity: 0, y: 14 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -14 }}
@@ -253,25 +489,47 @@ export const GoldenOnboarding: React.FC = () => {
                     className="w-14 h-14 object-cover object-top border-2 border-cyan-400 bg-slate-950"
                   />
                 </div>
-                <div>
-                  <div className="font-tech text-[10px] tracking-[0.22em] text-amber-300 font-bold">
-                    DUAL ADJUTANTS // LYRA &amp; KAEL
+                <div className="min-w-0">
+                  <div className="font-tech text-[10px] tracking-[0.2em] text-amber-300 font-bold">
+                    LYRA &amp; KAEL // {effectiveLevel} BRIEFING
                   </div>
-                  <h2 className="text-lg font-black text-white">
+                  <h2 className="text-lg font-black text-white leading-tight">
                     歡迎登艦，{user?.name || '艦長'}！
                   </h2>
+                  <p className="text-[11px] text-cyan-200 font-bold mt-0.5">{pack.welcomeSub}</p>
                 </div>
               </div>
 
-              <p className="text-xs sm:text-sm text-slate-200 leading-relaxed">
-                2040 年「巴別塔病毒」鎖死咗全球語言數據。作為 <strong className="text-cyan-300">N.O.A.H. 小隊艦長</strong>，你唔再係做沉悶練習題——而係透過 <strong className="text-amber-300">每日 3–5 分鐘</strong> 嘅沉浸式執勤、遠征同偵探破案，奪回失落英文並免費賺信用點抽幹員、換中心真實獎品！
-              </p>
+              <p className="text-xs sm:text-sm text-slate-200 leading-relaxed">{pack.welcomeBody}</p>
+
+              {/* 訪客可即場切換 SP / JS / HS 體驗對應分齡教學題目 */}
+              {user?.isGuest && (
+                <div className="bg-black/45 border border-white/10 p-2.5 flex items-center justify-between gap-2">
+                  <span className="font-tech text-[10px] text-slate-300 font-bold">體驗學段難度：</span>
+                  <div className="flex gap-1.5">
+                    {(['SP', 'JS', 'HS'] as const).map((lvl) => (
+                      <button
+                        key={lvl}
+                        type="button"
+                        onClick={() => resetTrialForLevel(lvl)}
+                        className={`px-2.5 py-1 font-tech text-[10px] font-black border transition ${
+                          effectiveLevel === lvl
+                            ? 'border-cyan-400 bg-cyan-400 text-slate-950'
+                            : 'border-white/15 bg-black/50 text-slate-300 hover:border-cyan-400/50'
+                        }`}
+                      >
+                        {lvl === 'SP' ? '高小 SP' : lvl === 'JS' ? '初中 JS' : '高中 HS'}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               <div className="grid grid-cols-3 gap-2">
                 {[
-                  { Icon: Zap, label: '每日 3 分鐘', desc: '值班拎紅印保連勝', color: 'text-emerald-300 border-emerald-400/40' },
-                  { Icon: Compass, label: '四大新玩法', desc: '生字・文法・聆聽・懸案', color: 'text-cyan-300 border-cyan-400/40' },
-                  { Icon: Gift, label: '零課金養成', desc: '抽 SSR 幹員＋換實物獎', color: 'text-amber-300 border-amber-400/40' },
+                  { Icon: Zap, label: '每日 3 分鐘', desc: '打 1 關即保連勝', color: 'text-emerald-300 border-emerald-400/45' },
+                  { Icon: Compass, label: '30 秒即上手', desc: '邊玩邊學唔使背字', color: 'text-cyan-300 border-cyan-400/45' },
+                  { Icon: Gift, label: '完訓送 +150 CR', desc: '即刻免費第一抽！', color: 'text-amber-300 border-amber-400/45' },
                 ].map((p) => (
                   <div key={p.label} className={`bg-black/50 border-l-2 p-2.5 space-y-1 ${p.color}`}>
                     <p.Icon className="w-4 h-4" />
@@ -281,451 +539,367 @@ export const GoldenOnboarding: React.FC = () => {
                 ))}
               </div>
 
-              <div className="bg-amber-400/10 border border-amber-400/40 px-3.5 py-2.5 flex items-center justify-between gap-2">
-                <span className="text-xs text-amber-100 font-bold">
-                  跟住完成下面 3 場 10 秒迷你實戰＋全設施導覽，即可領取導覽補給：
-                </span>
-                <span className="font-display text-sm font-black text-amber-300 shrink-0">
-                  {isReplay ? 'REPLAY' : '+150 CR'}
-                </span>
-              </div>
-            </motion.div>
-          )}
-
-          {/* ==============================================================
-           * STEP 1: 生字 — 無線電求生 (Radio Ops) 互動試玩
-           * ============================================================ */}
-          {step === 1 && (
-            <motion.div
-              key="s1"
-              initial={{ opacity: 0, x: 18 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: -18 }}
-              className="clip-chamfer brushed-steel border-t-4 border-cyan-400 p-4 sm:p-5 space-y-3.5"
-            >
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <Radio className="w-4 h-4 text-cyan-400" />
-                  <span className="font-tech text-[10px] tracking-[0.2em] text-cyan-300 font-bold">
-                    VOCAB MODE // LIVE RADIO SURVIVAL
-                  </span>
-                </div>
-                <span className="font-tech text-[10px] text-amber-300">生字模式試玩</span>
-              </div>
-
-              <p className="text-xs text-slate-300 leading-relaxed">
-                開戰前可先預聽生字發音；作戰時前線隊員會打急電求助，<strong>點擊或拖曳下方正確生字晶片</strong>即刻空投指令！Boss 戰仲會同時開啟 3 條頻道搶救！
-              </p>
-
-              {/* 模擬前線求救對話框 */}
-              <div
-                className={`border-l-4 p-3.5 transition ${
-                  radioDone ? 'border-emerald-400 bg-emerald-950/50' : 'border-rose-500 bg-black/65'
-                }`}
-              >
-                <div className="flex items-center justify-between mb-1">
-                  <span className="font-tech text-[10px] font-black text-rose-300">
-                    CH-01 ALPHA // STORM ALERT
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      audioEngine.playWebSpeech('Captain! Storm approaching! Blank the launch bay now!', 0.96, 'Female')
-                    }
-                    className="text-cyan-300 hover:text-white"
-                    aria-label="Play radio line"
-                  >
-                    <Volume2 className="w-4 h-4" />
-                  </button>
-                </div>
-                <p className="text-sm sm:text-base font-bold text-white leading-relaxed">
-                  &ldquo;Captain! Storm approaching—{' '}
-                  <span
-                    className={`inline-block px-2 py-0.5 border-b-2 font-display text-xs ${
-                      radioDone
-                        ? 'border-emerald-400 bg-emerald-500/20 text-emerald-200'
-                        : 'border-cyan-400 bg-cyan-400/15 text-cyan-200'
-                    }`}
-                  >
-                    {radioDone ? 'EVACUATE' : '________'}
-                  </span>{' '}
-                  the launch bay now!&rdquo;
-                </p>
-                <div className="text-[11px] text-slate-300 mt-1">
-                  {radioDone
-                    ? '前線收到指令！發射艙隊員已安全撤離！（點右下「下一步」繼續）'
-                    : '任務：揀出意思係「撤離、疏散」嘅英文指令晶片！'}
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2">
-                {[
-                  { word: 'evacuate', pos: 'v.' },
-                  { word: 'celebrate', pos: 'v.' },
-                  { word: 'hesitate', pos: 'v.' },
-                  { word: 'decorate', pos: 'v.' },
-                ].map((c, idx) => (
-                  <button
-                    key={c.word}
-                    type="button"
-                    disabled={radioDone}
-                    onClick={() => handleRadioPick(c.word)}
-                    className={`border-t-2 px-3 py-2.5 text-left transition active:scale-95 ${
-                      radioDone && c.word === 'evacuate'
-                        ? 'border-emerald-400 bg-emerald-500/20 text-white'
-                        : 'border-cyan-400/70 bg-black/55 hover:border-amber-400 text-white'
-                    }`}
-                  >
-                    <div className="font-tech text-[9px] text-slate-400">CMD-0{idx + 1}</div>
-                    <div className="font-display text-sm font-black">{c.word}</div>
-                    <div className="font-tech text-[10px] text-cyan-300">{c.pos}</div>
-                  </button>
-                ))}
-              </div>
-            </motion.div>
-          )}
-
-          {/* ==============================================================
-           * STEP 2: 文法 — 歸艦閘口審查 (Gate Inspector) 互動試玩
-           * ============================================================ */}
-          {step === 2 && (
-            <motion.div
-              key="s2"
-              initial={{ opacity: 0, x: 18 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: -18 }}
-              className="clip-chamfer brushed-steel border-t-4 border-sky-400 p-4 sm:p-5 space-y-3.5"
-            >
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <ShieldAlert className="w-4 h-4 text-sky-400" />
-                  <span className="font-tech text-[10px] tracking-[0.2em] text-sky-300 font-bold">
-                    GRAMMAR MODE // AIRLOCK CHECKPOINT
-                  </span>
-                </div>
-                <span className="font-tech text-[10px] text-amber-300">文法捉假幹員試玩</span>
-              </div>
-
-              <p className="text-xs text-slate-300 leading-relaxed">
-                巴別塔病毒會偽裝成歸艦幹員混入方舟！核對佢哋嘅英文報告：<strong>無文法錯誤就蓋綠色 APPROVE 放行</strong>；若發現破綻，<strong>先用紅筆點擊／劃出錯誤字，再蓋紅色 ARREST 拉閘拘捕</strong>！
-              </p>
-
-              {/* 實體米色報告紙 */}
-              <div className="paper-dossier-surface text-[#1c1917] p-3.5 border border-[#c8bca6] space-y-2">
-                <div className="flex items-center justify-between border-b border-[#1c1917]/20 pb-1 font-tech text-[9px] font-black text-[#57534e]">
-                  <span>VISITOR REPORT #OP-404 // TAP GRAMMAR FLAW</span>
-                  {gateDone && <span className="text-rose-700">IMPOSTOR EXPOSED!</span>}
-                </div>
-                <div className="flex flex-wrap gap-1.5 py-1">
-                  {gateWords.map((w, i) => {
-                    const marked = gateMarkedIdx === i;
-                    return (
-                      <button
-                        key={i}
-                        type="button"
-                        disabled={gateDone}
-                        onClick={() => {
-                          haptics.tap();
-                          setGateMarkedIdx(i);
-                        }}
-                        className={`px-2 py-1 font-dossier text-base font-bold transition ${
-                          gateDone && i === 4
-                            ? 'bg-rose-200 text-rose-800 line-through decoration-2'
-                            : marked
-                            ? 'bg-rose-200/80 text-rose-800 ring-2 ring-rose-600'
-                            : 'text-[#1c1917] hover:bg-amber-900/10'
-                        }`}
-                      >
-                        {w}
-                      </button>
-                    );
-                  })}
-                </div>
-                <div className="text-[11px] text-[#57534e]">
-                  {gateDone
-                    ? '完美捉到破綻！過去被動式係 "was repaired"，多出嘅 "been" 暴露咗假幹員身份！'
-                    : '試玩任務：先點擊多餘嘅文法錯誤字，再拍下下方紅色 ARREST 印章！'}
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2.5">
-                <button
-                  type="button"
-                  disabled={gateDone}
-                  onClick={() => handleGateVerdict('APPROVE')}
-                  className="border-2 border-emerald-400/70 bg-emerald-950/50 py-2.5 font-display text-xs font-black text-emerald-300 disabled:opacity-35"
-                >
-                  APPROVE // 放行真幹員
-                </button>
-                <button
-                  type="button"
-                  disabled={gateDone}
-                  onClick={() => handleGateVerdict('ARREST')}
-                  className="border-2 border-rose-500 bg-rose-700/85 hover:bg-rose-600 py-2.5 font-display text-xs font-black text-white disabled:opacity-50"
-                >
-                  {gateDone ? 'IMPOSTOR CAPTURED ✓' : 'ARREST // 拘捕假幹員'}
-                </button>
-              </div>
-            </motion.div>
-          )}
-
-          {/* ==============================================================
-           * STEP 3: 聆聽 — 深夜神經調配室 (Neural Lounge) 互動試玩
-           * ============================================================ */}
-          {step === 3 && (
-            <motion.div
-              key="s3"
-              initial={{ opacity: 0, x: 18 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: -18 }}
-              className="clip-chamfer brushed-steel border-t-4 border-amber-400 p-4 sm:p-5 space-y-3"
-            >
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <Coffee className="w-4 h-4 text-amber-400" />
-                  <span className="font-tech text-[10px] tracking-[0.2em] text-amber-300 font-bold">
-                    LISTENING MODE // NEURAL LOUNGE BAR
-                  </span>
-                </div>
-                <span className="font-tech text-[10px] text-cyan-300">聆聽調配試玩</span>
-              </div>
-
-              <p className="text-xs text-slate-300 leading-relaxed">
-                聽清楚客人點單對話（特別留意 <strong>改口陷阱</strong> 同 <strong>語氣線索</strong>！），配齊基底、效果同冷熱規格後上杯。正式模式仲支援 <strong>0.82x 慢速重播</strong> 同 <strong>切換字幕</strong>！
-              </p>
-
-              {/* 模擬點單對話 */}
-              <div className="bg-black/65 border-l-4 border-amber-400 p-3 flex items-start justify-between gap-2">
-                <div className="text-xs text-amber-50 leading-relaxed">
-                  <span className="font-tech text-[9px] text-amber-400 block mb-0.5">GUEST ORDER // SELF-CORRECTION TRAP</span>
-                  &ldquo;Give me Cryo Mint... actually wait, switch to <strong className="text-amber-300">Amber Espresso</strong>, and make it <strong className="text-cyan-300">ICED</strong> please!&rdquo;
-                </div>
-                <button
-                  type="button"
-                  onClick={playLoungeDemoAudio}
-                  className="shrink-0 border border-amber-400/60 bg-amber-400/15 px-2.5 py-1.5 font-tech text-[10px] font-black text-amber-200 flex items-center gap-1"
-                >
-                  <Volume2 className="w-3.5 h-3.5" /> 試聽
-                </button>
-              </div>
-
-              {/* 3 張手繪原畫基底瓶 */}
-              <div className="grid grid-cols-3 gap-2">
-                {MINI_LOUNGE_BASES.map((b) => {
-                  const picked = loungeBase === b.id;
-                  return (
-                    <button
-                      key={b.id}
-                      type="button"
-                      disabled={loungeDone}
-                      onClick={() => {
-                        audioEngine.playSfx('pour_liquid');
-                        setLoungeBase(b.id);
-                      }}
-                      className={`border-2 bg-black/70 overflow-hidden text-left transition ${
-                        picked ? 'border-amber-400 shadow-[0_0_14px_rgba(251,191,36,0.45)]' : 'border-white/15'
-                      }`}
-                    >
-                      <img src={b.img} alt={b.labelEn} className="w-full h-16 object-cover" />
-                      <div className="p-1.5">
-                        <div className="text-[10px] font-black text-white truncate">{b.labelEn}</div>
-                        <div className="text-[9px] text-amber-200/75">{b.labelZh}</div>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-
-              {/* 冷熱規格 */}
-              <div className="grid grid-cols-2 gap-2">
-                {[
-                  { id: 'iced', label: 'ICED // 加冰' },
-                  { id: 'hot', label: 'HOT // 熱飲' },
-                ].map((sp) => (
-                  <button
-                    key={sp.id}
-                    type="button"
-                    disabled={loungeDone}
-                    onClick={() => {
-                      audioEngine.playSfx(sp.id === 'iced' ? 'ice_clink' : 'pour_liquid');
-                      setLoungeSpec(sp.id);
-                    }}
-                    className={`py-2 px-3 border font-tech text-xs font-bold flex items-center justify-center gap-1.5 ${
-                      loungeSpec === sp.id
-                        ? 'border-cyan-400 bg-cyan-400/20 text-cyan-200'
-                        : 'border-white/15 bg-black/50 text-slate-300'
-                    }`}
-                  >
-                    <Snowflake className="w-3.5 h-3.5" /> {sp.label}
-                  </button>
-                ))}
-              </div>
-
               <button
                 type="button"
-                disabled={loungeDone || !loungeBase || !loungeSpec}
-                onClick={handleLoungeServe}
-                className="clip-chamfer-sm w-full bg-amber-400 hover:bg-amber-300 py-2.5 font-display text-xs font-black tracking-[0.2em] text-slate-950 disabled:opacity-40"
+                onClick={() => {
+                  haptics.tap();
+                  audioEngine.playSfx('boss_alarm');
+                  setStep(1);
+                }}
+                className="clip-chamfer-sm w-full bg-gradient-to-r from-cyan-400 to-sky-400 hover:brightness-110 py-3.5 font-display text-xs sm:text-sm font-black tracking-[0.18em] text-slate-950 flex items-center justify-center gap-2 transition active:scale-[0.98]"
               >
-                {loungeDone ? 'PERFECT POUR // 客人滿意 ✓' : 'SERVE DRINK // 推杯上飲品'}
+                開始 30 秒實戰演練 <ArrowRight className="w-4 h-4" />
               </button>
             </motion.div>
           )}
 
           {/* ==============================================================
-           * STEP 4: 死海 Roguelite 星圖 ＋ 每週重案組懸案
+           * STEP 1: 30 秒三線連戰實戰試玩（SP / JS / HS 各自專屬題目＋自動過場！）
            * ============================================================ */}
-          {step === 4 && (
+          {step === 1 && (
             <motion.div
-              key="s4"
-              initial={{ opacity: 0, x: 18 }}
+              key={`trial_${trialStage}`}
+              initial={{ opacity: 0, x: 20 }}
               animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: -18 }}
+              exit={{ opacity: 0, x: -20 }}
               className="space-y-3"
             >
-              <div className="clip-chamfer brushed-steel border-l-4 border-cyan-400 p-4 space-y-2">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2 font-display text-sm font-black text-white">
-                    <Compass className="w-4 h-4 text-cyan-400" /> 死海探索星圖（Roguelite 分岔遠征）
-                  </div>
-                  <span className="font-tech text-[9px] text-cyan-300 border border-cyan-400/40 px-1.5 py-0.5">
-                    高自由度推圖
-                  </span>
-                </div>
-                <p className="text-xs text-slate-200 leading-relaxed">
-                  每個班級單元都是一張分岔星圖！你可以自由揀路線：挑戰 <strong>三科關卡、補給站、精英戰、10 種有獎有風險嘅隨機事件</strong>，每過一關仲可以揀 <strong>戰術遺物</strong> 疊加獎金倍率！
-                </p>
-                <div className="bg-black/50 border border-cyan-400/25 px-3 py-2 text-[11px] text-cyan-200">
-                  <strong>關鍵策略：</strong>覺得艦體血量緊張時，可以隨時按 <strong>「見好即收撤離」</strong> 穩陣袋走累積遠征獎金；夠膽衝到底打贏領主 Boss 就拎爆倍率大獎！
-                </div>
-              </div>
-
-              <div className="clip-chamfer brushed-steel border-l-4 border-amber-400 p-4 space-y-2">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2 font-display text-sm font-black text-white">
-                    <ScrollText className="w-4 h-4 text-amber-400" /> 每週重案組懸案（逢週一 00:00 重置）
-                  </div>
-                  <span className="font-tech text-[9px] text-amber-300 border border-amber-400/40 px-1.5 py-0.5">
-                    全班協作大獎
-                  </span>
-                </div>
-                <p className="text-xs text-slate-200 leading-relaxed">
-                  每週限定一次嘅三幕式偵探微懸案：
-                </p>
-                <div className="grid grid-cols-3 gap-2 text-center">
-                  {[
-                    { n: 'ACT 01', t: '案發現場搜證', d: '點擊現場拾取生字證物' },
-                    { n: 'ACT 02', t: '修復黑盒日誌', d: '紅筆劃除贅字與填詞' },
-                    { n: 'ACT 03', t: '拍案 OBJECTION!', d: '搵出矛盾口供即場破案' },
-                  ].map((a) => (
-                    <div key={a.n} className="bg-black/55 border border-white/10 p-2">
-                      <div className="font-tech text-[9px] text-amber-300 font-bold">{a.n}</div>
-                      <div className="text-[11px] font-black text-white mt-0.5">{a.t}</div>
-                      <div className="text-[10px] text-slate-400 mt-0.5 leading-snug">{a.d}</div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </motion.div>
-          )}
-
-          {/* ==============================================================
-           * STEP 5: 艦橋六大核心設施總覽
-           * ============================================================ */}
-          {step === 5 && (
-            <motion.div
-              key="s5"
-              initial={{ opacity: 0, x: 18 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: -18 }}
-              className="clip-chamfer brushed-steel border-t-4 border-cyan-400 p-4 space-y-3"
-            >
-              <div>
-                <div className="font-tech text-[10px] tracking-[0.2em] text-cyan-300 font-bold">
-                  ARK FACILITIES // 艦橋全功能一覽
-                </div>
-                <h2 className="text-sm font-black text-white">大廳同底部導覽列全部功能一次過睇明：</h2>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {/* 3 站演練膠囊進度 */}
+              <div className="grid grid-cols-3 gap-1.5">
                 {[
-                  {
-                    Icon: Gift,
-                    title: '每日簽到 & 今日值班令',
-                    desc: '每日開 App 自動簽到領 7 日禮；打 1 關（3 分鐘）即蓋今日紅印保連勝，配備斷簽保護罩。',
-                    accent: 'border-emerald-400 text-emerald-300',
-                  },
-                  {
-                    Icon: AlertTriangle,
-                    title: '宿敵清算＆退件急件箱',
-                    desc: '系統自動記低你答錯過嘅題目，點擊清算宿敵即享 2x 雙倍信用點！',
-                    accent: 'border-rose-500 text-rose-300',
-                  },
-                  {
-                    Icon: Users,
-                    title: '幹員編成 & 招募終端',
-                    desc: '用信用點抽四大勢力幹員（各有提示／狙擊／護盾技），帶出戰升信賴度免費解鎖 Skin 1–3！',
-                    accent: 'border-cyan-400 text-cyan-300',
-                  },
-                  {
-                    Icon: BookOpen,
-                    title: '急救圖鑑（考前溫書艙）',
-                    desc: '自動彙整全學期生字卡、文法筆記同怪物圖鑑，測驗考試前 3 分鐘極速重溫！',
-                    accent: 'border-sky-400 text-sky-300',
-                  },
-                  {
-                    Icon: Store,
-                    title: '補給站 & 課堂空投密令',
-                    desc: '儲信用點兌換中心真實獎品與課堂特權；落堂輸入老師白板密令即領全班空投！',
-                    accent: 'border-amber-400 text-amber-300',
-                  },
-                  {
-                    Icon: Award,
-                    title: '勳章分享、排行榜與靜音模式',
-                    desc: '解鎖稱號勳章同每週衝榜；搭車無耳機可按頂部耳機鍵開「靜音通勤模式」！',
-                    accent: 'border-purple-400 text-purple-300',
-                  },
-                ].map((item) => (
-                  <div
-                    key={item.title}
-                    className={`bg-black/50 border-l-2 p-2.5 flex items-start gap-2.5 ${item.accent}`}
+                  { idx: 0, label: '① 生字無線電', Icon: Radio, done: radioDone },
+                  { idx: 1, label: '② 文法捉假員', Icon: ShieldAlert, done: gateDone },
+                  { idx: 2, label: '③ 聆聽調配室', Icon: Coffee, done: loungeDone },
+                ].map((st) => (
+                  <button
+                    key={st.idx}
+                    type="button"
+                    onClick={() => setTrialStage(st.idx as 0 | 1 | 2)}
+                    className={`px-2 py-1.5 border font-tech text-[10px] font-black flex items-center justify-center gap-1 transition ${
+                      st.done
+                        ? 'border-emerald-400/70 bg-emerald-500/15 text-emerald-300'
+                        : trialStage === st.idx
+                        ? 'border-cyan-400 bg-cyan-400/20 text-white'
+                        : 'border-white/10 bg-black/50 text-slate-400'
+                    }`}
                   >
-                    <item.Icon className="w-4 h-4 shrink-0 mt-0.5" />
-                    <div className="min-w-0">
-                      <div className="text-xs font-black text-white">{item.title}</div>
-                      <div className="text-[11px] text-slate-300 leading-snug mt-0.5">{item.desc}</div>
-                    </div>
-                  </div>
+                    {st.done ? <Check className="w-3 h-3" /> : <st.Icon className="w-3 h-3" />}
+                    <span className="truncate">{st.label}</span>
+                  </button>
                 ))}
               </div>
 
-              <div className="bg-cyan-500/10 border border-cyan-400/30 px-3 py-2 flex items-center gap-2 text-[11px] text-cyan-100">
-                <Headphones className="w-4 h-4 text-cyan-300 shrink-0" />
-                <span>小貼士：隨時想再睇呢套教學，可以去大廳右上角「設定（齒輪）」按「重溫 3.0 教學導覽」！</span>
-              </div>
+              {/* --- 演練 1/3：生字無線電 --- */}
+              {trialStage === 0 && (
+                <div className="clip-chamfer brushed-steel border-t-4 border-cyan-400 p-4 space-y-3.5 shadow-2xl">
+                  <div
+                    className={`border-l-4 p-3.5 transition ${
+                      radioDone ? 'border-emerald-400 bg-emerald-950/55' : 'border-rose-500 bg-black/65'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between mb-1">
+                      <span className="font-tech text-[10px] font-black text-rose-300">
+                        {pack.radio.channel}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => audioEngine.playWebSpeech(pack.radio.speechLine, 0.94, 'Female')}
+                        className="text-cyan-300 hover:text-white p-1"
+                        aria-label="Play radio line"
+                      >
+                        <Volume2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                    <p className={`${effectiveLevel === 'SP' ? 'text-base' : 'text-sm sm:text-base'} font-bold text-white leading-relaxed`}>
+                      &ldquo;{pack.radio.lineBefore}
+                      <span
+                        className={`inline-block px-2 py-0.5 border-b-2 font-display text-xs ${
+                          radioDone
+                            ? 'border-emerald-400 bg-emerald-500/25 text-emerald-200'
+                            : 'border-cyan-400 bg-cyan-400/15 text-cyan-200 animate-pulse'
+                        }`}
+                      >
+                        {radioDone ? pack.radio.answer.toUpperCase() : '________'}
+                      </span>
+                      {pack.radio.lineAfter}&rdquo;
+                    </p>
+                    <div className="text-[11px] text-amber-200/95 font-bold mt-1.5">
+                      {radioDone ? `✅ ${pack.radio.successMsg}` : `👆 ${pack.radio.taskPrompt}`}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    {pack.radio.options.map((c, idx) => (
+                      <button
+                        key={c.word}
+                        type="button"
+                        disabled={radioDone}
+                        onClick={() => handleRadioPick(c.word)}
+                        className={`border-t-2 px-3 py-3 text-left transition active:scale-95 ${
+                          radioDone && c.word === pack.radio.answer
+                            ? 'border-emerald-400 bg-emerald-500/25 text-white'
+                            : 'border-cyan-400/75 bg-black/60 hover:border-amber-400 text-white'
+                        }`}
+                      >
+                        <div className="font-tech text-[9px] text-slate-400">CMD-0{idx + 1}</div>
+                        <div className="font-display text-sm sm:text-base font-black">{c.word}</div>
+                        <div className="font-tech text-[10px] text-cyan-300">{c.pos}</div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* --- 演練 2/3：文法閘口捉假員（支援真正紅筆橫劃！） --- */}
+              {trialStage === 1 && (
+                <div className="relative clip-chamfer brushed-steel border-t-4 border-sky-400 p-4 space-y-3.5 shadow-2xl overflow-hidden">
+                  <AirlockShutterOverlay closed={gateDone} label="IMPOSTOR CONTAINED" />
+
+                  <div className="paper-dossier-surface text-[#1c1917] p-3.5 border border-[#c8bca6] space-y-2 relative">
+                    <div className="flex items-center justify-between border-b border-[#1c1917]/20 pb-1 font-tech text-[9px] font-black text-[#57534e]">
+                      <span>VISITOR REPORT // 紅筆劃出或點擊錯字</span>
+                      {gateMarkedIdx !== null && !gateDone && (
+                        <span className="text-rose-700">已標記：{pack.gate.words[gateMarkedIdx]}</span>
+                      )}
+                    </div>
+
+                    <div
+                      ref={paperRef}
+                      onPointerDown={(e) => {
+                        if (gateDone) return;
+                        const box = paperRef.current?.getBoundingClientRect();
+                        if (!box) return;
+                        e.currentTarget.setPointerCapture(e.pointerId);
+                        slashingRef.current = true;
+                        setTrail([{ x: e.clientX - box.left, y: e.clientY - box.top }]);
+                        const hit = findWordAt(e.clientX, e.clientY);
+                        if (hit !== null) {
+                          haptics.tap();
+                          setGateMarkedIdx(hit);
+                        }
+                      }}
+                      onPointerMove={(e) => {
+                        if (!slashingRef.current || gateDone) return;
+                        const box = paperRef.current?.getBoundingClientRect();
+                        if (!box) return;
+                        setTrail((prev) => [...prev.slice(-14), { x: e.clientX - box.left, y: e.clientY - box.top }]);
+                        const hit = findWordAt(e.clientX, e.clientY);
+                        if (hit !== null && hit !== gateMarkedIdx) {
+                          haptics.tap();
+                          setGateMarkedIdx(hit);
+                        }
+                      }}
+                      onPointerUp={() => {
+                        slashingRef.current = false;
+                        setTimeout(() => setTrail([]), 220);
+                      }}
+                      className="relative select-none touch-none py-1.5"
+                    >
+                      <div className="flex flex-wrap gap-1.5 relative z-10">
+                        {pack.gate.words.map((w, i) => {
+                          const marked = gateMarkedIdx === i;
+                          return (
+                            <button
+                              key={i}
+                              ref={(el) => {
+                                wordRefs.current[i] = el;
+                              }}
+                              type="button"
+                              disabled={gateDone}
+                              className={`px-2 py-1 font-dossier ${
+                                effectiveLevel === 'SP' ? 'text-lg' : 'text-base'
+                              } font-bold transition ${
+                                gateDone && i === pack.gate.flawIdx
+                                  ? 'bg-rose-200 text-rose-800 line-through decoration-2'
+                                  : marked
+                                  ? 'bg-rose-200/85 text-rose-900 ring-2 ring-rose-600 -rotate-1'
+                                  : 'text-[#1c1917] hover:bg-amber-900/10'
+                              }`}
+                            >
+                              {w}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      {trail.length > 1 && (
+                        <svg className="pointer-events-none absolute inset-0 w-full h-full z-20 overflow-visible">
+                          <polyline points={polyPoints} fill="none" stroke="rgba(190,18,60,0.35)" strokeWidth="10" strokeLinecap="round" />
+                          <polyline points={polyPoints} fill="none" stroke="#be123c" strokeWidth="3.5" strokeLinecap="round" />
+                        </svg>
+                      )}
+                    </div>
+
+                    <div className="text-[11px] text-[#44403c] font-bold">
+                      {gateDone ? `✅ ${pack.gate.successMsg}` : `✏️ ${pack.gate.taskPrompt}`}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      disabled={gateDone}
+                      onClick={() => handleGateVerdict('APPROVE')}
+                      className="border-2 border-emerald-400/70 bg-emerald-950/50 py-2.5 font-display text-xs font-black text-emerald-300 disabled:opacity-35"
+                    >
+                      APPROVE // 放行
+                    </button>
+                    <button
+                      type="button"
+                      disabled={gateDone}
+                      onClick={() => handleGateVerdict('ARREST')}
+                      className={`border-2 py-2.5 font-display text-xs font-black text-white transition ${
+                        gateMarkedIdx === pack.gate.flawIdx && !gateDone
+                          ? 'border-amber-300 bg-rose-600 shadow-[0_0_20px_rgba(244,63,94,0.65)] animate-pulse'
+                          : 'border-rose-500 bg-rose-700/85 hover:bg-rose-600'
+                      }`}
+                    >
+                      {gateDone ? 'IMPOSTOR CAPTURED ✓' : 'ARREST // 拘捕假幹員'}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* --- 演練 3/3：深夜調配室（零答案劇透＋真實水晶杯注液！） --- */}
+              {trialStage === 2 && (
+                <div className="clip-chamfer brushed-steel border-t-4 border-amber-400 p-4 space-y-3 shadow-2xl">
+                  <div className="bg-black/70 border-l-4 border-amber-400 p-3 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-tech text-[10px] text-amber-300 font-black">
+                        GUEST ORDER // 留意改口陷阱
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={playLoungeDemoAudio}
+                          className={`border px-2.5 py-1 font-tech text-[10px] font-black flex items-center gap-1 transition ${
+                            !loungeListened
+                              ? 'border-amber-300 bg-amber-400 text-slate-950 animate-pulse'
+                              : 'border-amber-400/60 bg-amber-400/15 text-amber-200 hover:bg-amber-400 hover:text-slate-950'
+                          }`}
+                        >
+                          <Play className="w-3 h-3" /> {loungeListened ? '重播點單' : '點此收聽點單'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setLoungeShowScript((v) => !v)}
+                          className="border border-white/20 bg-black/50 p-1 text-slate-300 hover:text-white"
+                          title="顯示／隱藏字幕"
+                        >
+                          {loungeShowScript ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                        </button>
+                      </div>
+                    </div>
+
+                    {loungeShowScript ? (
+                      <p className="text-xs text-amber-50 leading-relaxed">{pack.lounge.subtitleDisplay}</p>
+                    ) : (
+                      <p className="text-[11px] text-amber-200/80">
+                        🎧 按右上角「點此收聽點單」聆聽客人語音（需要輔助可按眼睛開字幕）
+                      </p>
+                    )}
+                    <div className="text-[11px] text-cyan-200 font-bold">
+                      {loungeDone ? `✅ ${pack.lounge.successMsg}` : pack.lounge.taskPrompt}
+                    </div>
+                  </div>
+
+                  {/* 左水晶杯 ＋ 右基底與冰熱 */}
+                  <div className="flex items-center gap-3">
+                    <div className="shrink-0">
+                      <CrystalTumblerSvg
+                        baseColor={selectedBaseObj?.color}
+                        effectColor={loungeSpec ? '#fbbf24' : undefined}
+                        hasIce={loungeSpec === 'iced'}
+                        isHot={loungeSpec === 'hot'}
+                      />
+                    </div>
+                    <div className="flex-1 min-w-0 space-y-2">
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {MINI_LOUNGE_BASES.map((b) => {
+                          const picked = loungeBase === b.id;
+                          return (
+                            <button
+                              key={b.id}
+                              type="button"
+                              disabled={loungeDone}
+                              onClick={() => {
+                                audioEngine.playSfx('pour_liquid');
+                                setLoungeBase(b.id);
+                              }}
+                              className={`border-2 bg-black/75 overflow-hidden text-left transition ${
+                                picked ? 'border-amber-400 shadow-[0_0_12px_rgba(251,191,36,0.45)]' : 'border-white/15'
+                              }`}
+                            >
+                              <img src={b.img} alt={b.labelEn} className="w-full h-12 object-cover" />
+                              <div className="p-1">
+                                <div className="text-[9px] font-black text-white truncate">{b.labelEn}</div>
+                                {effectiveLevel === 'SP' && (
+                                  <div className="text-[8px] text-amber-200/75 truncate">{b.labelZh}</div>
+                                )}
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-1.5">
+                        {[
+                          { id: 'iced', label: 'ICED // 加冰' },
+                          { id: 'hot', label: 'HOT // 熱飲' },
+                        ].map((sp) => (
+                          <button
+                            key={sp.id}
+                            type="button"
+                            disabled={loungeDone}
+                            onClick={() => {
+                              audioEngine.playSfx(sp.id === 'iced' ? 'ice_clink' : 'pour_liquid');
+                              setLoungeSpec(sp.id);
+                            }}
+                            className={`py-2 px-2 border font-tech text-[11px] font-bold flex items-center justify-center gap-1 ${
+                              loungeSpec === sp.id
+                                ? 'border-cyan-400 bg-cyan-400/20 text-cyan-200'
+                                : 'border-white/15 bg-black/50 text-slate-300'
+                            }`}
+                          >
+                            <Snowflake className="w-3 h-3" /> {sp.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={loungeDone || !loungeBase || !loungeSpec}
+                    onClick={handleLoungeServe}
+                    className="clip-chamfer-sm w-full bg-amber-400 hover:bg-amber-300 py-2.5 font-display text-xs font-black tracking-[0.2em] text-slate-950 disabled:opacity-40"
+                  >
+                    {loungeDone ? 'PERFECT POUR // 完成演練 ✓' : 'SERVE DRINK // 推杯上飲品'}
+                  </button>
+                </div>
+              )}
             </motion.div>
           )}
 
           {/* ==============================================================
-           * STEP 6: 選定駐艦看板幹員 & 領取 +150 CR
+           * STEP 2: 選定駐艦幹員 ＋ 領取 +150 CR 進入真實艦橋聚光燈導覽
            * ============================================================ */}
-          {step === 6 && (
+          {step === 2 && (
             <motion.div
-              key="s6"
+              key="step2"
               initial={{ opacity: 0, scale: 0.97 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0 }}
-              className="clip-chamfer brushed-steel border-t-4 border-amber-400 p-5 space-y-4"
+              className="clip-chamfer brushed-steel border-t-4 border-amber-400 p-5 space-y-4 shadow-2xl"
             >
               <div>
                 <div className="flex items-center gap-1.5 font-tech text-[10px] tracking-[0.22em] text-amber-300 font-bold">
-                  <Sparkles className="w-3.5 h-3.5" /> FINAL STEP // FEATURED OPERATOR
+                  <Sparkles className="w-3.5 h-3.5" /> READY TO DEPLOY // FEATURED OPERATOR
                 </div>
                 <h2 className="text-lg font-black text-white mt-0.5">
-                  全套導覽完成！揀選駐守艦橋嘅看板幹員
+                  演練通關！揀一位看板幹員駐守艦橋
                 </h2>
                 <p className="text-xs text-slate-300 mt-1">
-                  你隨時可以喺「幹員編成」更換駐艦角色同解鎖 Skin 1–3；完成後系統會於資料庫記錄你的導覽完成狀態。
+                  入到艦橋後我哋會直接帶你用剛拎嘅 <strong className="text-amber-300">+150 CR</strong> 去體驗第一次 3D 翻牌招募！
                 </p>
               </div>
 
@@ -771,7 +945,7 @@ export const GoldenOnboarding: React.FC = () => {
                     className="w-12 h-12 object-cover object-top border border-amber-400"
                   />
                   <div className="text-xs text-slate-200">
-                    進入艦橋後可立即前往「招募終端」招募你的第一批 N.O.A.H. 幹員！
+                    進駐艦橋後立即帶你前往「招募終端」進行第一抽！
                   </div>
                 </div>
               )}
@@ -787,43 +961,12 @@ export const GoldenOnboarding: React.FC = () => {
                   ? 'SAVING TO N.O.A.H. DATABASE...'
                   : isReplay
                   ? '重溫完成・返回 N.O.A.H. 艦橋'
-                  : '完成導覽・領取 +150 CR 並進駐艦橋'}
+                  : '領取 +150 CR 並進駐艦橋 ➔'}
               </button>
             </motion.div>
           )}
         </AnimatePresence>
       </main>
-
-      {/* 底部統一導覽控制列（上一步 / 下一步） */}
-      <footer className="relative z-20 px-4 py-3 safe-bottom max-w-2xl w-full mx-auto">
-        <div className="flex items-center justify-between gap-3">
-          <button
-            type="button"
-            disabled={step === 0}
-            onClick={goPrev}
-            className="border border-white/15 bg-black/55 px-4 py-2.5 font-tech text-xs font-bold text-slate-200 inline-flex items-center gap-1.5 disabled:opacity-25 hover:border-cyan-400 transition"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" /> 上一步
-          </button>
-
-          {step < TOTAL_STEPS - 1 && (
-            <button
-              type="button"
-              onClick={goNext}
-              className={`clip-chamfer-sm flex-1 py-2.5 px-5 font-display text-xs font-black tracking-[0.18em] inline-flex items-center justify-center gap-2 transition ${
-                (step === 1 && !radioDone) || (step === 2 && !gateDone) || (step === 3 && !loungeDone)
-                  ? 'bg-slate-800 border border-white/15 text-slate-300 hover:bg-slate-700'
-                  : 'bg-cyan-400 hover:bg-cyan-300 text-slate-950'
-              }`}
-            >
-              {(step === 1 && !radioDone) || (step === 2 && !gateDone) || (step === 3 && !loungeDone)
-                ? '略過試玩・下一步'
-                : '下一步'}
-              <ArrowRight className="w-4 h-4" />
-            </button>
-          )}
-        </div>
-      </footer>
     </div>
   );
 };

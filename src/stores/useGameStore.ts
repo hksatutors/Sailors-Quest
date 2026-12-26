@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { apiClient } from '../api/client';
 import { audioEngine } from '../audio/audioEngine';
+import { markUpdateNoticeSeen } from '../components/UpdateNoticeModal';
 import { ACHIEVEMENTS_CATALOG, ENEMY_COMPENDIUM, NAVIGATORS } from '../config/assets';
 import { DEMO_OPERATORS, getDemoPack } from '../config/demoData';
 import {
@@ -109,6 +110,19 @@ function saveLocal(key: string, val: unknown) {
   } catch {}
 }
 
+function resetGuestDemoStorage() {
+  try {
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.includes('GUEST_DEMO')) {
+        keysToRemove.push(k);
+      }
+    }
+    keysToRemove.forEach((k) => localStorage.removeItem(k));
+  } catch {}
+}
+
 interface GameStoreState {
   view: ActiveView;
   user: UserData | null;
@@ -126,6 +140,7 @@ interface GameStoreState {
   silentCommuteMode: boolean;
   navigatorId: 'lyra' | 'kael';
   overclockChipReady: boolean;
+  pendingLobbyTour: boolean;
 
   activeRun: RogueliteRunState | null;
   activeLaunch: ActiveMissionLaunch | null;
@@ -134,6 +149,8 @@ interface GameStoreState {
   // Actions
   setView: (view: ActiveView) => void;
   setDemoLevelGroup: (lvl: LevelGroup) => void;
+  startLobbyTour: () => void;
+  dismissLobbyTour: () => void;
   showToast: (text: string, isError?: boolean) => void;
   clearToast: () => void;
   setRememberedStance: (stance: CombatStance) => void;
@@ -209,12 +226,15 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   silentCommuteMode: loadLocal<boolean>('noah2_silent', false),
   navigatorId: loadLocal<'lyra' | 'kael'>('noah2_nav', 'lyra'),
   overclockChipReady: false,
+  pendingLobbyTour: false,
 
   activeRun: null,
   activeLaunch: null,
   toast: null,
 
   setView: (view) => set({ view }),
+  startLobbyTour: () => set({ pendingLobbyTour: true }),
+  dismissLobbyTour: () => set({ pendingLobbyTour: false }),
 
   setDemoLevelGroup: (lvl) => {
     const pack = getDemoPack(lvl);
@@ -292,56 +312,58 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
 
   enterGuestDemo: async (mood, previewLevel = 'JS') => {
     audioEngine.playSfx('login_success');
-    const guestDone = loadLocal<boolean>('noah3_tutorial_done_GUEST_DEMO', false);
-    const savedGuestStats = loadLocal<{ coins: number; totalExp: number; weeklyExp: number }>(
-      'noah3_guest_stats_GUEST_DEMO',
-      { coins: 1200, totalExp: 2600, weeklyExp: 650 }
-    );
-    const savedGuestInv = loadLocal<Operator[]>('noah3_guest_inv_GUEST_DEMO', DEMO_OPERATORS);
-    const savedGuestSquad = loadLocal<SquadPresets>('noah3_guest_squad_GUEST_DEMO', {
+    // 每次進入訪客試玩一律完全重置所有 GUEST_DEMO 本機紀錄（不影響正式學生帳號），確保每位新體驗者由頭完整體驗！
+    resetGuestDemoStorage();
+
+    const starterInv = DEMO_OPERATORS.map((o) => ({ ...o }));
+    const starterSquad: SquadPresets = {
       activeIndex: 1,
-      preset1: savedGuestInv.slice(0, 5).map((o) => o.cardId),
+      preset1: starterInv.slice(0, 5).map((o) => o.cardId),
       preset2: [],
       preset3: [],
-    });
+    };
     const guestUser: UserData = {
       studentId: 'GUEST_DEMO',
       name: '見習艦長 (試玩)',
       class: `DEMO-${previewLevel}`,
-      coins: savedGuestStats.coins,
-      totalExp: savedGuestStats.totalExp,
-      weeklyExp: savedGuestStats.weeklyExp,
+      coins: 1200,
+      totalExp: 2600,
+      weeklyExp: 650,
       totalQuestions: 12,
       weeklyQuestions: 12,
       totalMissions: 1,
       weeklyMissions: 1,
       mood,
-      tutorialCompleted: guestDone,
+      tutorialCompleted: false,
       isGuest: true,
     };
-    const guestProg = loadLocal<PlayerProgress>('noah2_prog_GUEST_DEMO', {
+    const guestProg: PlayerProgress = {
       ...defaultProgress('GUEST_DEMO'),
-      featuredOperatorId: savedGuestInv[0]?.cardId || DEMO_OPERATORS[0].cardId,
+      featuredOperatorId: starterInv[0]?.cardId || '',
       equippedTitle: '見習潛航艦長',
-    });
+    };
     const pack = getDemoPack(previewLevel);
     set({
       user: guestUser,
       levelGroup: previewLevel,
-      allOperators: DEMO_OPERATORS,
-      inventory: savedGuestInv,
-      squadPresets: savedGuestSquad,
+      allOperators: starterInv,
+      inventory: starterInv,
+      squadPresets: starterSquad,
       sectors: pack.sectors,
       urgentSummary: { dueTotal: 2, nemesisTotal: 1, urgentCount: 2 },
       progress: guestProg,
       activeRun: null,
-      vouchers: loadLocal<ShopVoucher[]>('noah2_vouchers_GUEST_DEMO', []),
-      view: guestDone ? 'lobby' : 'onboarding',
+      activeLaunch: null,
+      overclockChipReady: false,
+      pendingLobbyTour: false,
+      vouchers: [],
+      view: 'onboarding',
     });
     const events = await apiClient.fetchLiveEvents(true);
     set({ liveEvents: events });
     // 背景同步唯讀真實 Operator_Pool（Characters/Operators/），讓訪客抽卡亦使用真正幹員來源！
     apiClient.fetchOperatorPool(false).then((livePool) => {
+      if (get().user?.studentId !== 'GUEST_DEMO') return;
       if (livePool.length > 0 && livePool[0].cardId !== 'DEMO_SSR_01') {
         const curInv = get().inventory;
         const onlyLegacyDemo = curInv.every((o) => o.cardId.startsWith('DEMO_'));
@@ -378,6 +400,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     if (!u) return;
     const wasAlreadyDone = Boolean(u.tutorialCompleted);
     saveLocal(`noah3_tutorial_done_${u.studentId}`, true);
+    // 剛完成 3.0 導覽即標記已看過 3.0 更新公告，徹底消除「完訓後又再彈一次介紹」的疲勞！
+    markUpdateNoticeSeen(u.studentId);
 
     if (u.isGuest) {
       const reward = wasAlreadyDone ? 0 : 150;
@@ -387,11 +411,12 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
           tutorialCompleted: true,
           coins: u.coins + reward,
         },
+        pendingLobbyTour: !wasAlreadyDone,
         view: 'lobby',
       });
       get().showToast(
         reward > 0
-          ? '🎉 完成 N.O.A.H. 3.0 完整導覽！獲得 +150 CR 新兵補給！'
+          ? '🎉 完成 3.0 實戰演練！獲得 +150 CR，帶你去艦橋第一抽！'
           : '⚓ 重溫導覽完成，歡迎返回艦橋！'
       );
       return;
@@ -409,11 +434,12 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         tutorialCompleted: true,
         coins: nextCoins,
       },
+      pendingLobbyTour: !wasAlreadyDone,
       view: 'lobby',
     });
 
     if (res.success && !res.alreadyCompleted && (res.rewardCoins || 0) > 0) {
-      get().showToast(`🎉 已記錄完成 3.0 導覽！獲得 +${res.rewardCoins} CR 補給！`);
+      get().showToast(`🎉 已記錄完成 3.0 導覽！獲得 +${res.rewardCoins} CR，帶你認識艦橋！`);
     } else if (res.alreadyCompleted || wasAlreadyDone) {
       get().showToast('⚓ 重溫導覽完成，歡迎返回艦橋！');
     } else {
@@ -423,7 +449,16 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
 
   logout: () => {
     audioEngine.stopVoice();
-    set({ user: null, view: 'login', activeLaunch: null, activeRun: null });
+    if (get().user?.isGuest) {
+      resetGuestDemoStorage();
+    }
+    set({
+      user: null,
+      view: 'login',
+      activeLaunch: null,
+      activeRun: null,
+      pendingLobbyTour: false,
+    });
   },
 
   refreshAllData: async () => {

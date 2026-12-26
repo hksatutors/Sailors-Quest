@@ -133,8 +133,8 @@ export const UpdateNoticeModal: React.FC<{
                 {
                   Icon: Gift,
                   tone: 'border-emerald-400 text-emerald-300',
-                  title: '完整 3.0 互動導覽 ＋ 升級補給 +150 CR',
-                  desc: '完成 7 步 3.0 新手導覽即送 +150 CR！招募終端亦已還原「躍遷原片＋逐張 3D 翻牌」神秘儀式！',
+                  title: '極速 3 步分齡實戰導覽 ＋ 升級補給 +150 CR',
+                  desc: '按 SP / JS / HS 分齡設計 30 秒實戰導覽，完成即送 +150 CR 並以艦橋聚光燈帶你體驗 3D 翻牌第一抽！',
                 },
               ].map((item) => (
                 <div key={item.title} className={`bg-black/50 border-l-2 p-2.5 flex items-start gap-2.5 ${item.tone}`}>

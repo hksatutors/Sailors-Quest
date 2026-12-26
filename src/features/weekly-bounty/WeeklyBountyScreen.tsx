@@ -16,10 +16,7 @@ import {
 import { apiClient } from '../../api/client';
 import { audioEngine } from '../../audio/audioEngine';
 import { MissionCutInBanner } from '../../components/AmbientHudFx';
-import {
-  hasSeenModeTutorial,
-  ModeTutorialOverlay,
-} from '../../components/ModeTutorialOverlay';
+import { ModeTutorialOverlay } from '../../components/ModeTutorialOverlay';
 import { CrimsonSlashSentence } from '../../components/TactileGestures';
 import { getFullModePack } from '../../config/episodesData';
 import { useGameStore } from '../../stores/useGameStore';
@@ -45,7 +42,8 @@ export const WeeklyBountyScreen: React.FC = () => {
   const isSP = (levelGroup || 'JS') === 'SP';
 
   const [act, setAct] = useState<1 | 2 | 3 | 4>(1);
-  const [showTutorial, setShowTutorial] = useState(!hasSeenModeTutorial('detective'));
+  // 已有開案簡報與每幕即時檢核清單，取消重複的阻斷式教學彈窗（頂部 ? 仍可重溫）
+  const [showTutorial, setShowTutorial] = useState(false);
   const [foundHotspotIds, setFoundHotspotIds] = useState<string[]>([]);
   const [activeClueId, setActiveClueId] = useState<string | null>(null);
 

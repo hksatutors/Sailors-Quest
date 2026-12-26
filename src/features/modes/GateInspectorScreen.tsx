@@ -19,10 +19,7 @@ import {
 } from '../../components/CombatJuiceFx';
 import { AirlockShutterOverlay, TacticalRubberStamp } from '../../components/GameProps';
 import { RollingNumber } from '../../components/RollingNumber';
-import {
-  hasSeenModeTutorial,
-  ModeTutorialOverlay,
-} from '../../components/ModeTutorialOverlay';
+import { ModeTutorialOverlay } from '../../components/ModeTutorialOverlay';
 import { BossFinisherOverlay } from '../../components/TactileGestures';
 import { getEnemyByMode } from '../../config/assets';
 import { getFullModePack } from '../../config/episodesData';
@@ -60,18 +57,27 @@ export const GateInspectorScreen: React.FC = () => {
 
   const pack = useMemo(() => getFullModePack(effectiveLevel), [effectiveLevel]);
   const [episode, setEpisode] = useState<GateEpisode>(pack.gate);
+  const [loadingEpisode, setLoadingEpisode] = useState<boolean>(Boolean(user && !user.isGuest));
   const cases: GateVisitorCase[] = isBoss ? episode.bossLayers : episode.visitors;
   const bossEnemy = useMemo(() => getEnemyByMode('grammar', 'boss', 0), []);
   const attemptResultsRef = useRef<Array<{ qId: string; isCorrect: boolean }>>([]);
+  const feedbackOpenedAtRef = useRef<number>(0);
 
   useEffect(() => {
     let cancelled = false;
     setEpisode(pack.gate);
-    if (!user || user.isGuest) return;
+    if (!user || user.isGuest) {
+      setLoadingEpisode(false);
+      return;
+    }
+    setLoadingEpisode(true);
     apiClient
       .fetchGateEpisode(user.studentId, activeLaunch?.moduleFilter || '', false, effectiveLevel)
       .then((res) => {
         if (!cancelled) setEpisode(res.episode);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingEpisode(false);
       });
     return () => {
       cancelled = true;
@@ -79,7 +85,8 @@ export const GateInspectorScreen: React.FC = () => {
   }, [user?.studentId, user?.isGuest, activeLaunch?.moduleFilter, effectiveLevel, pack.gate]);
 
   const [phase, setPhase] = useState<'inspect' | 'lever' | 'finisher' | 'summary'>('inspect');
-  const [showTutorial, setShowTutorial] = useState(!hasSeenModeTutorial('gate'));
+  // 取消入關阻斷式教學框，改用關卡內零干擾紅筆提示條（頂部 ? 掣隨時可打開完整手冊）
+  const [showTutorial, setShowTutorial] = useState(false);
   const [idx, setIdx] = useState(0);
   const [hp, setHp] = useState(isRoguelite && activeRun ? activeRun.hullHp : isSP ? 4 : 3);
   const [earnedCoins, setEarnedCoins] = useState(0);
@@ -215,6 +222,7 @@ export const GateInspectorScreen: React.FC = () => {
     }
 
     attemptResultsRef.current.push({ qId: currentCase.id, isCorrect: isCorrectDecision });
+    feedbackOpenedAtRef.current = Date.now();
     setDebriefLog((prev) => [
       ...prev,
       { agent: currentCase.agentNameZh, note: currentCase.explanationZh, ok: isCorrectDecision },
@@ -367,8 +375,21 @@ export const GateInspectorScreen: React.FC = () => {
         </div>
       </header>
 
+      {/* === 階段 0：遠端題庫同步過場（徹底防止先閃本地題再換題！） === */}
+      {loadingEpisode && (
+        <main className="relative z-20 flex-1 flex items-center justify-center px-6">
+          <div className="clip-chamfer brushed-steel border-t-4 border-sky-400 px-6 py-8 max-w-sm w-full text-center space-y-3">
+            <ScanLine className="w-8 h-8 text-sky-400 mx-auto animate-pulse" />
+            <div className="font-tech text-[10px] tracking-[0.26em] text-sky-300 font-black">
+              SYNCING CLASSROOM SIGNAL...
+            </div>
+            <div className="text-xs text-slate-300">正在同步本班文法安檢檔案，請稍候...</div>
+          </div>
+        </main>
+      )}
+
       {/* === 階段 1：上窗防彈玻璃安檢 ｜ 下桌實體檔案紙與橡皮印章 === */}
-      {phase === 'inspect' && currentCase && (
+      {!loadingEpisode && phase === 'inspect' && currentCase && (
         <>
         <ThreatIntegrityBar
           subjectTag={isBoss ? '文法領主 · GRAMMAR' : '文法安檢 · GRAMMAR'}
@@ -464,6 +485,12 @@ export const GateInspectorScreen: React.FC = () => {
                   </button>
                 )}
               </div>
+
+              {idx === 0 && !feedbackBanner && taggedWordIdx === null && (
+                <div className="mb-2 bg-rose-900/10 border-l-2 border-rose-600 px-2.5 py-1 text-[11px] font-bold text-rose-900">
+                  ✏️ 發現文法錯字？用手指直接橫劃或點擊錯字，再拍下【ARREST】；無錯則拍【APPROVE】！
+                </div>
+              )}
 
               <div
                 ref={paperRef}
@@ -563,12 +590,20 @@ export const GateInspectorScreen: React.FC = () => {
               <motion.div
                 initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
-                className={`brushed-steel border-l-4 p-3.5 space-y-2 ${
+                onClick={() => {
+                  if (Date.now() - feedbackOpenedAtRef.current >= 350) {
+                    advanceNextVisitor();
+                  }
+                }}
+                className={`cursor-pointer brushed-steel border-l-4 p-3.5 space-y-2 ${
                   feedbackBanner.ok ? 'border-emerald-400' : 'border-rose-500'
                 }`}
               >
-                <div className={`font-tech text-[11px] font-black ${feedbackBanner.ok ? 'text-emerald-300' : 'text-rose-300'}`}>
-                  {feedbackBanner.title}
+                <div className="flex items-center justify-between gap-2">
+                  <div className={`font-tech text-[11px] font-black ${feedbackBanner.ok ? 'text-emerald-300' : 'text-rose-300'}`}>
+                    {feedbackBanner.title}
+                  </div>
+                  <span className="font-tech text-[9px] text-slate-400">點任意處繼續 ➔</span>
                 </div>
                 <div className="text-xs text-slate-200 leading-relaxed">{feedbackBanner.detail}</div>
                 {currentCase.fixSuggestion && (
@@ -576,7 +611,10 @@ export const GateInspectorScreen: React.FC = () => {
                 )}
                 <button
                   type="button"
-                  onClick={advanceNextVisitor}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    advanceNextVisitor();
+                  }}
                   className="clip-chamfer-sm w-full bg-slate-100 hover:bg-white py-2.5 font-display text-xs font-black text-slate-950 tracking-[0.2em]"
                 >
                   {idx + 1 < cases.length ? 'NEXT VISITOR' : isBoss ? 'LOCK AIRLOCK LEVER' : 'COMPLETE SHIFT'}

@@ -26,10 +26,7 @@ import {
 } from '../../components/CombatJuiceFx';
 import { CrystalTumblerSvg } from '../../components/GameProps';
 import { RollingNumber } from '../../components/RollingNumber';
-import {
-  hasSeenModeTutorial,
-  ModeTutorialOverlay,
-} from '../../components/ModeTutorialOverlay';
+import { ModeTutorialOverlay } from '../../components/ModeTutorialOverlay';
 import { BossFinisherOverlay } from '../../components/TactileGestures';
 import { getEnemyByMode } from '../../config/assets';
 import { getFullModePack } from '../../config/episodesData';
@@ -68,18 +65,27 @@ export const NeuralLoungeScreen: React.FC = () => {
 
   const pack = useMemo(() => getFullModePack(effectiveLevel), [effectiveLevel]);
   const [episode, setEpisode] = useState<LoungeEpisode>(pack.lounge);
+  const [loadingEpisode, setLoadingEpisode] = useState<boolean>(Boolean(user && !user.isGuest));
   const orders: LoungeCustomerOrder[] = isBoss ? episode.bossVipOrders : episode.customers;
   const bossEnemy = useMemo(() => getEnemyByMode('listening', 'boss', 0), []);
   const attemptResultsRef = useRef<Array<{ qId: string; isCorrect: boolean }>>([]);
+  const outcomeOpenedAtRef = useRef<number>(0);
 
   useEffect(() => {
     let cancelled = false;
     setEpisode(pack.lounge);
-    if (!user || user.isGuest) return;
+    if (!user || user.isGuest) {
+      setLoadingEpisode(false);
+      return;
+    }
+    setLoadingEpisode(true);
     apiClient
       .fetchLoungeEpisode(user.studentId, activeLaunch?.moduleFilter || '', false, effectiveLevel)
       .then((res) => {
         if (!cancelled) setEpisode(res.episode);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingEpisode(false);
       });
     return () => {
       cancelled = true;
@@ -87,7 +93,8 @@ export const NeuralLoungeScreen: React.FC = () => {
   }, [user?.studentId, user?.isGuest, activeLaunch?.moduleFilter, effectiveLevel, pack.lounge]);
 
   const [phase, setPhase] = useState<'bar' | 'finisher' | 'summary'>('bar');
-  const [showTutorial, setShowTutorial] = useState(!hasSeenModeTutorial('lounge'));
+  // 取消阻斷式教學彈窗，改用關卡內 iOS 點擊播音提示＋推杯手勢指引（頂部 ? 掣隨時可開手冊）
+  const [showTutorial, setShowTutorial] = useState(false);
   const [idx, setIdx] = useState(0);
   const [hp, setHp] = useState(isRoguelite && activeRun ? activeRun.hullHp : isSP ? 4 : 3);
   const [earnedCoins, setEarnedCoins] = useState(0);
@@ -96,6 +103,7 @@ export const NeuralLoungeScreen: React.FC = () => {
   const [hitBurst, setHitBurst] = useState<HitBurstEvent | null>(null);
   const [perfectCount, setPerfectCount] = useState(0);
   const [audioPlaying, setAudioPlaying] = useState(false);
+  const [hasUserTappedAudio, setHasUserTappedAudio] = useState(false);
   const [showSubtitle, setShowSubtitle] = useState(isSP);
 
   const [shelfTab, setShelfTab] = useState<'BASE' | 'EFFECT' | 'MODIFIER'>('BASE');
@@ -122,8 +130,9 @@ export const NeuralLoungeScreen: React.FC = () => {
 
   const activeShelfItems = shelfTab === 'BASE' ? bases : shelfTab === 'EFFECT' ? effects : modifiers;
 
-  const playOrderVoice = (rate = 1.0) => {
+  const playOrderVoice = (rate = 1.0, fromUserTap = false) => {
     if (!currentOrder) return;
+    if (fromUserTap) setHasUserTappedAudio(true);
     setAudioPlaying(true);
     audioEngine.playListeningTrack(
       currentOrder.audioUrl,
@@ -135,14 +144,14 @@ export const NeuralLoungeScreen: React.FC = () => {
   };
 
   useEffect(() => {
-    if (phase === 'bar' && currentOrder && !showTutorial) {
-      const t = setTimeout(() => playOrderVoice(1.0), 420);
+    if (!loadingEpisode && phase === 'bar' && currentOrder && !showTutorial) {
+      const t = setTimeout(() => playOrderVoice(1.0, false), 420);
       return () => {
         clearTimeout(t);
         audioEngine.stopVoice();
       };
     }
-  }, [idx, phase, showTutorial]);
+  }, [idx, phase, showTutorial, loadingEpisode, currentOrder?.id]);
 
   const selectIngredient = (slot: 'BASE' | 'EFFECT' | 'MODIFIER', id: string, colorHex: string) => {
     haptics.tap();
@@ -194,6 +203,7 @@ export const NeuralLoungeScreen: React.FC = () => {
       });
       setTimeout(() => setHitBurst(null), 600);
       setUnlockedStories((prev) => [...prev, currentOrder.happyStoryZh]);
+      outcomeOpenedAtRef.current = Date.now();
       setOutcome({
         ok: true,
         reply: currentOrder.happyReplyEn,
@@ -205,6 +215,7 @@ export const NeuralLoungeScreen: React.FC = () => {
       audioEngine.playSfx('wrong');
       setCombo(0);
       setHp((h) => Math.max(1, h - 1));
+      outcomeOpenedAtRef.current = Date.now();
       setOutcome({
         ok: false,
         reply: currentOrder.failReplyEn,
@@ -372,8 +383,21 @@ export const NeuralLoungeScreen: React.FC = () => {
         </div>
       </header>
 
+      {/* === 遠端題庫同步過場（防閃題＋防雙重疊音！） === */}
+      {loadingEpisode && (
+        <main className="relative z-20 flex-1 flex items-center justify-center px-6">
+          <div className="clip-chamfer brushed-steel border-t-4 border-amber-400 px-6 py-8 max-w-sm w-full text-center space-y-3">
+            <Volume2 className="w-8 h-8 text-amber-400 mx-auto animate-pulse" />
+            <div className="font-tech text-[10px] tracking-[0.26em] text-amber-300 font-black">
+              SYNCING LOUNGE AUDIO...
+            </div>
+            <div className="text-xs text-slate-300">正在同步本班聆聽語音與客人點單，請稍候...</div>
+          </div>
+        </main>
+      )}
+
       {/* === 深夜吧檯實景雙層舞台 === */}
-      {phase === 'bar' && currentOrder && (
+      {!loadingEpisode && phase === 'bar' && currentOrder && (
         <>
         <ThreatIntegrityBar
           subjectTag={isBoss ? '聆聽領主 · LISTENING' : '聆聽調配 · LISTENING'}
@@ -425,14 +449,18 @@ export const NeuralLoungeScreen: React.FC = () => {
                 <div className="flex items-center gap-1 shrink-0">
                   <button
                     type="button"
-                    onClick={() => playOrderVoice(1.0)}
-                    className="bg-amber-400/20 border border-amber-400/70 px-2.5 py-1 text-[10px] font-tech font-black text-amber-200 flex items-center gap-1 hover:bg-amber-400 hover:text-slate-950 transition"
+                    onClick={() => playOrderVoice(1.0, true)}
+                    className={`border px-2.5 py-1 text-[10px] font-tech font-black flex items-center gap-1 transition ${
+                      !hasUserTappedAudio && !audioPlaying
+                        ? 'bg-amber-400 border-amber-300 text-slate-950 animate-pulse'
+                        : 'bg-amber-400/20 border-amber-400/70 text-amber-200 hover:bg-amber-400 hover:text-slate-950'
+                    }`}
                   >
-                    <Play className="w-3 h-3" /> {audioPlaying ? 'PLAYING' : '1.0x'}
+                    <Play className="w-3 h-3" /> {audioPlaying ? 'PLAYING' : !hasUserTappedAudio ? '點此聽點單' : '1.0x'}
                   </button>
                   <button
                     type="button"
-                    onClick={() => playOrderVoice(0.82)}
+                    onClick={() => playOrderVoice(0.82, true)}
                     className="border border-white/20 bg-black/50 px-2 py-1 text-[10px] font-tech font-bold text-slate-200 flex items-center gap-1"
                   >
                     <RotateCcw className="w-3 h-3" /> 0.82x
@@ -645,19 +673,30 @@ export const NeuralLoungeScreen: React.FC = () => {
               <motion.div
                 initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
-                className={`bg-black/75 border-l-4 p-4 space-y-2 ${
+                onClick={() => {
+                  if (Date.now() - outcomeOpenedAtRef.current >= 350) {
+                    nextCustomer();
+                  }
+                }}
+                className={`cursor-pointer bg-black/75 border-l-4 p-4 space-y-2 ${
                   outcome.ok ? 'border-emerald-400' : 'border-rose-500'
                 }`}
               >
-                <div className={`font-tech text-[10px] font-black tracking-[0.2em] ${outcome.ok ? 'text-emerald-300' : 'text-rose-300'}`}>
-                  {outcome.ok ? 'PERFECT POUR // 客人滿意' : 'WRONG RECIPE // 聽漏關鍵細節'}
+                <div className="flex items-center justify-between gap-2">
+                  <div className={`font-tech text-[10px] font-black tracking-[0.2em] ${outcome.ok ? 'text-emerald-300' : 'text-rose-300'}`}>
+                    {outcome.ok ? 'PERFECT POUR // 客人滿意' : 'WRONG RECIPE // 聽漏關鍵細節'}
+                  </div>
+                  <span className="font-tech text-[9px] text-slate-400">點任意處繼續 ➔</span>
                 </div>
                 <p className="text-xs italic font-bold text-white">&ldquo;{outcome.reply}&rdquo;</p>
                 <div className="text-xs text-amber-200 leading-relaxed">{outcome.story}</div>
                 <div className="text-[11px] text-slate-300">{outcome.clue}</div>
                 <button
                   type="button"
-                  onClick={nextCustomer}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    nextCustomer();
+                  }}
                   className="clip-chamfer-sm w-full bg-amber-400 py-2.5 font-display text-xs font-black text-slate-950 tracking-[0.2em]"
                 >
                   {idx + 1 < orders.length ? 'NEXT GUEST' : isBoss ? 'EXECUTE FINISHER' : 'CLOSE LOUNGE'}

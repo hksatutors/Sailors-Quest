@@ -5,7 +5,9 @@ import {
   Award,
   Bell,
   BookOpen,
+  ChevronDown,
   ChevronRight,
+  ChevronUp,
   Coffee,
   Compass,
   Gift,
@@ -31,6 +33,7 @@ import { apiClient } from '../../api/client';
 import { audioEngine } from '../../audio/audioEngine';
 import { AmbientLightMotes } from '../../components/AmbientHudFx';
 import { DailyCheckInModal, shouldAutoOpenDailyCheckIn } from '../../components/DailyCheckInModal';
+import { LobbySpotlightTour } from '../../components/LobbySpotlightTour';
 import { PushReminderModal } from '../../components/PushReminderModal';
 import { RollingNumber } from '../../components/RollingNumber';
 import {
@@ -62,7 +65,10 @@ export const LobbyScreen: React.FC = () => {
     liveEvents,
     silentCommuteMode,
     navigatorId,
+    pendingLobbyTour,
     setView,
+    startLobbyTour,
+    dismissLobbyTour,
     toggleSilentCommuteMode,
     toggleNavigator,
     launchMission,
@@ -84,6 +90,7 @@ export const LobbyScreen: React.FC = () => {
   const [supplyClaiming, setSupplyClaiming] = useState(false);
   const [quickBossToggle, setQuickBossToggle] = useState(false);
   const [overdriveExpToggle, setOverdriveExpToggle] = useState(false);
+  const [showQuickStations, setShowQuickStations] = useState(false);
   const [showUpdateNotice, setShowUpdateNotice] = useState(false);
   const [showDailyCheckIn, setShowDailyCheckIn] = useState(false);
   const [showPushModal, setShowPushModal] = useState(false);
@@ -95,10 +102,11 @@ export const LobbyScreen: React.FC = () => {
     setNavQuote(NAVIGATORS[navigatorId].quotes[0]);
   }, [navigatorId]);
 
-  // 首次升級 3.0 先彈一次系統更新公告；否則每日首次進大廳自動彈出 7 日簽到補給盤（不重疊！）
+  // 避免四連彈窗疲勞：剛完成導覽時優先進行「真實艦橋聚光燈導覽」，唔疊加公告／簽到！
   useEffect(() => {
     if (!user) return;
     getCurrentPushSubscription().then((sub) => setPushSubscribed(Boolean(sub)));
+    if (pendingLobbyTour) return;
     if (shouldShowUpdateNotice(user.studentId)) {
       const t = setTimeout(() => setShowUpdateNotice(true), 350);
       return () => clearTimeout(t);
@@ -107,13 +115,21 @@ export const LobbyScreen: React.FC = () => {
       const t = setTimeout(() => setShowDailyCheckIn(true), 450);
       return () => clearTimeout(t);
     }
-  }, [user?.studentId]);
+  }, [user?.studentId, pendingLobbyTour]);
 
   if (!user) return null;
 
   const rank = calculateRank(user.totalExp);
   const expSpan = Math.max(1, rank.nextExp - rank.minExp);
+  const expToNextRank = Math.max(0, rank.nextExp - user.totalExp);
   const rankPct = rank.level >= 13 ? 100 : Math.min(100, Math.max(6, Math.round(((user.totalExp - rank.minExp) / expSpan) * 100)));
+  const canSinglePull = user.coins >= 100;
+  const canTenPull = user.coins >= 900;
+  const coinsGoalText = canTenPull
+    ? '夠錢 10 連抽！'
+    : canSinglePull
+    ? `夠單抽・差 ${900 - user.coins} CR 十連`
+    : `差 ${100 - user.coins} CR 免費招募`;
 
   const featuredOp = inventory.find((o) => o.cardId === progress.featuredOperatorId) || inventory[0] || null;
   const featuredTrust = featuredOp ? progress.operatorTrust[featuredOp.cardId] : null;
@@ -225,6 +241,12 @@ export const LobbyScreen: React.FC = () => {
       />
       <div className="fixed inset-0 hud-grid-overlay pointer-events-none" />
       <AmbientLightMotes tone="cyan" />
+      <LobbySpotlightTour
+        open={pendingLobbyTour}
+        onClose={() => {
+          dismissLobbyTour();
+        }}
+      />
       <UpdateNoticeModal
         open={showUpdateNotice}
         onClose={() => {
@@ -324,18 +346,33 @@ export const LobbyScreen: React.FC = () => {
         </div>
       </header>
 
-      {/* 🎉 活動浮動細帶（如有） */}
-      {liveEvents.length > 0 && (
-        <div className="relative z-30 px-4">
+      {/* 🎯 推進微目標進度帶（差少少升級／抽卡鉤子，低噪單行） */}
+      <div className="relative z-30 shrink-0 px-4 pb-1 flex flex-wrap items-center gap-1.5">
+        <button
+          type="button"
+          onClick={() => {
+            audioEngine.playSfx('ui_tab');
+            setView('gacha');
+          }}
+          className="inline-flex items-center gap-1.5 bg-black/55 backdrop-blur-md border border-amber-400/35 px-2.5 py-0.5 text-[10px] font-tech font-bold text-amber-200 hover:border-amber-300 transition"
+        >
+          <Sparkles className="w-3 h-3 text-amber-300 shrink-0" />
+          <span>{coinsGoalText}</span>
+        </button>
+        {rank.level < 13 && (
+          <span className="inline-flex items-center gap-1 bg-black/45 backdrop-blur-md border border-cyan-400/25 px-2.5 py-0.5 text-[10px] font-tech text-cyan-200/90">
+            ⬆ 距 LV.{rank.level + 1} 差 {expToNextRank} EXP
+          </span>
+        )}
+        {liveEvents.length > 0 && (
           <button
             onClick={() => setShowPromoModal(true)}
-            className="inline-flex items-center gap-2 bg-cyan-500/15 backdrop-blur-md border-l-2 border-amber-400 px-3 py-1 text-[11px] font-bold text-cyan-100 hover:bg-cyan-500/25"
+            className="inline-flex items-center gap-1.5 bg-cyan-500/15 backdrop-blur-md border-l-2 border-amber-400 px-2.5 py-0.5 text-[10px] font-bold text-cyan-100 hover:bg-cyan-500/25"
           >
-            <Sparkles className="w-3 h-3 text-amber-300" />
-            <span>{liveEvents[0].title}：{liveEvents[0].bannerText}</span>
+            <span>🎉 {liveEvents[0].title}</span>
           </button>
-        </div>
-      )}
+        )}
+      </div>
 
       {/* === 4. 中段不對稱核心區：手機可獨立滑動防裁切，永遠保留底部導覽列！ === */}
       <div className="relative z-20 flex-1 min-h-0 overflow-y-auto px-4 pb-3 max-w-4xl w-full mx-auto">
@@ -441,10 +478,11 @@ export const LobbyScreen: React.FC = () => {
             </div>
           </div>
 
-          {/* 右側：《明日方舟》風格斜切機能主行動排板 */}
+          {/* 右側：《明日方舟》風格斜切機能主行動排板（視覺分層降噪） */}
           <div className="pointer-events-auto w-full sm:w-72 space-y-2">
             {/* 主力出擊：死海分岔星圖 */}
             <motion.button
+              data-tour="starmap-cta"
               whileTap={{ scale: 0.98 }}
               onClick={() => {
                 audioEngine.playSfx('click');
@@ -452,34 +490,39 @@ export const LobbyScreen: React.FC = () => {
               }}
               className="clip-chamfer w-full text-left bg-gradient-to-r from-cyan-400 via-sky-400 to-cyan-300 p-0.5 shadow-[0_0_32px_rgba(0,229,255,0.3)] group"
             >
-              <div className="clip-chamfer bg-[#061526]/95 px-4 py-3.5 flex items-center justify-between group-hover:bg-[#081d34] transition">
+              <div className="clip-chamfer bg-[#061526]/95 px-4 py-3 flex items-center justify-between group-hover:bg-[#081d34] transition">
                 <div>
                   <div className="font-tech text-[10px] tracking-[0.22em] text-cyan-300 font-bold flex items-center gap-1.5">
                     <Compass className="w-3.5 h-3.5" /> DEADNET DEPLOY
                   </div>
-                  <div className="font-display text-xl font-black text-white tracking-wide mt-0.5">
+                  <div className="font-display text-lg sm:text-xl font-black text-white tracking-wide mt-0.5">
                     死海探索星圖
                   </div>
                   <div className="text-[11px] text-slate-300 mt-0.5">
                     {sectors.length} 個班級戰區 • 分岔航道與領主戰
                   </div>
                 </div>
-                <ChevronRight className="w-7 h-7 text-cyan-300 group-hover:translate-x-1 transition" />
+                <ChevronRight className="w-6 h-6 text-cyan-300 group-hover:translate-x-1 transition" />
               </div>
             </motion.button>
 
-            {/* 雙聯斜切副行動：今日 3 分鐘值班（含視覺進度環）＋ 每週特務卷軸 */}
+            {/* 雙聯斜切副行動：今日 3 分鐘值班（未完成時高亮推薦！）＋ 每週重案組懸案 */}
             <div className="grid grid-cols-2 gap-2">
               <button
+                data-tour="daily-shift"
                 onClick={handleQuickDailyShift}
-                className="clip-chamfer-sm text-left bg-[#071a20]/90 backdrop-blur-md border-l-[3px] border-emerald-400 px-3 py-2.5 hover:bg-emerald-950/60 transition flex items-center justify-between gap-2"
+                className={`clip-chamfer-sm text-left bg-[#071a20]/92 backdrop-blur-md border-l-[3px] px-3 py-2.5 hover:bg-emerald-950/60 transition flex items-center justify-between gap-2 ${
+                  !checkedInToday
+                    ? 'border-amber-400 ring-1 ring-amber-400/50 shadow-[0_0_20px_rgba(251,191,36,0.22)]'
+                    : 'border-emerald-400'
+                }`}
               >
                 <div className="min-w-0">
                   <div className="font-tech text-[9px] text-emerald-300 tracking-wider flex items-center gap-1">
-                    <Zap className="w-3 h-3" /> {checkedInToday ? '1/1 DONE' : '0/1 SHIFT'}
+                    <Zap className="w-3 h-3 text-amber-300" /> {checkedInToday ? '1/1 DONE' : '推薦・3分鐘'}
                   </div>
                   <div className="text-sm font-black text-white mt-0.5">今日值班令</div>
-                  <div className="text-[10px] text-emerald-200/75">{checkedInToday ? '紅印已蓋・續推' : '3分鐘拿紅印'}</div>
+                  <div className="text-[10px] text-emerald-200/80">{checkedInToday ? '紅印已蓋・續推' : '打1關蓋紅印'}</div>
                 </div>
                 {/* 今日 3 分鐘習慣目標進度環 */}
                 <div className="relative w-10 h-10 shrink-0 flex items-center justify-center">
@@ -518,85 +561,117 @@ export const LobbyScreen: React.FC = () => {
               </button>
             </div>
 
-            {/* 🆕 方舟日常執勤 3.0 直達排（一鍵切換日常 / 狂飆刷分 / 頭目範疇標示！） */}
-            <div className="bg-black/65 backdrop-blur-md border border-cyan-400/25 p-2 space-y-1.5">
-              <div className="flex items-center justify-between gap-1 px-1">
-                <span className="font-tech text-[9px] text-cyan-300 font-bold tracking-wider truncate">
-                  方舟三線執勤
-                </span>
-                <div className="flex items-center gap-1 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      audioEngine.playSfx('click');
-                      setOverdriveExpToggle((v) => !v);
-                    }}
-                    className={`font-tech text-[9px] font-black px-1.5 py-0.5 border transition ${
-                      overdriveExpToggle
-                        ? 'border-amber-400 bg-amber-400 text-slate-950'
-                        : 'border-white/20 bg-white/5 text-amber-200/80'
-                    }`}
-                  >
-                    {overdriveExpToggle ? '🔥 狂飆 1.6x EXP' : '⚡ 狂飆'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      audioEngine.playSfx('click');
-                      setQuickBossToggle((v) => !v);
-                    }}
-                    className={`font-tech text-[9px] font-black px-1.5 py-0.5 border transition ${
-                      quickBossToggle
-                        ? 'border-rose-400 bg-rose-500/30 text-rose-200'
-                        : 'border-white/20 bg-white/5 text-slate-300'
-                    }`}
-                  >
-                    {quickBossToggle ? '💀 領主戰' : '標準'}
-                  </button>
+            {/* 🆕 可收摺「快速指定單科練習 / 狂飆刷分」抽屜（令手機艦橋更清爽、招牌幹員唔被壓住！） */}
+            <div className="bg-black/65 backdrop-blur-md border border-cyan-400/25">
+              <button
+                type="button"
+                onClick={() => {
+                  audioEngine.playSfx('ui_tab');
+                  setShowQuickStations((v) => !v);
+                }}
+                className="w-full px-3 py-2 flex items-center justify-between gap-2 text-left hover:bg-white/5 transition"
+              >
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <Zap className="w-3.5 h-3.5 text-cyan-300 shrink-0" />
+                  <span className="font-tech text-[10px] text-cyan-200 font-bold tracking-wider truncate">
+                    快速指定單科執勤 {overdriveExpToggle ? '· 🔥狂飆1.6x' : ''}{quickBossToggle ? ' · 💀領主戰' : ''}
+                  </span>
                 </div>
-              </div>
-              <div className="grid grid-cols-3 gap-1.5">
-                {[
-                  { mode: 'vocab' as const, Icon: Radio, title: '無線電求生', bossTitle: '生字領主', sub: '生字 VOCAB' },
-                  { mode: 'grammar' as const, Icon: ShieldAlert, title: '閘口捉假員', bossTitle: '文法領主', sub: '文法 GRAMMAR' },
-                  { mode: 'listening' as const, Icon: Coffee, title: '深夜調配室', bossTitle: '聆聽領主', sub: '聆聽 LISTENING' },
-                ].map((st) => {
-                  const IconComp = st.Icon;
-                  return (
-                    <button
-                      key={st.mode}
-                      type="button"
-                      onClick={() => {
-                        audioEngine.playSfx(quickBossToggle ? 'boss_alarm' : 'click');
-                        const firstSector = sectors[0];
-                        launchMission({
-                          mode: st.mode,
-                          sector: firstSector,
-                          nodeId: `quick_${st.mode}_${quickBossToggle ? 'boss' : 'daily'}`,
-                          isBossNode: quickBossToggle,
-                          expBonusMult: (overdriveExpToggle ? 1.6 : 1.0) * (quickBossToggle ? 1.25 : 1.0),
-                          coinBonusMult: overdriveExpToggle ? 1.3 : 1.0,
-                        });
-                      }}
-                      className={`py-2 px-1 text-center border transition active:scale-95 flex flex-col items-center ${
-                        quickBossToggle
-                          ? 'border-rose-500/65 bg-rose-950/50 hover:bg-rose-900/55 text-rose-200'
-                          : overdriveExpToggle
-                          ? 'border-amber-400/60 bg-amber-950/35 hover:border-amber-300 text-amber-300'
-                          : 'border-cyan-400/30 bg-[#08192b]/85 hover:border-cyan-300 text-cyan-300'
-                      }`}
-                    >
-                      <IconComp className="w-4 h-4" />
-                      <div className="text-[11px] font-black text-white mt-1 leading-tight">
-                        {quickBossToggle ? st.bossTitle : st.title}
+                {showQuickStations ? (
+                  <ChevronUp className="w-4 h-4 text-slate-400 shrink-0" />
+                ) : (
+                  <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
+                )}
+              </button>
+
+              <AnimatePresence>
+                {showQuickStations && (
+                  <motion.div
+                    initial={{ height: 0, opacity: 0 }}
+                    animate={{ height: 'auto', opacity: 1 }}
+                    exit={{ height: 0, opacity: 0 }}
+                    className="overflow-hidden border-t border-white/10"
+                  >
+                    <div className="p-2 space-y-1.5">
+                      <div className="flex items-center justify-between gap-1 px-0.5">
+                        <span className="font-tech text-[9px] text-slate-400">模式倍率切換：</span>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              audioEngine.playSfx('click');
+                              setOverdriveExpToggle((v) => !v);
+                            }}
+                            className={`font-tech text-[9px] font-black px-1.5 py-0.5 border transition ${
+                              overdriveExpToggle
+                                ? 'border-amber-400 bg-amber-400 text-slate-950'
+                                : 'border-white/20 bg-white/5 text-amber-200/80'
+                            }`}
+                          >
+                            {overdriveExpToggle ? '🔥 狂飆 1.6x EXP' : '⚡ 狂飆'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              audioEngine.playSfx('click');
+                              setQuickBossToggle((v) => !v);
+                            }}
+                            className={`font-tech text-[9px] font-black px-1.5 py-0.5 border transition ${
+                              quickBossToggle
+                                ? 'border-rose-400 bg-rose-500/30 text-rose-200'
+                                : 'border-white/20 bg-white/5 text-slate-300'
+                            }`}
+                          >
+                            {quickBossToggle ? '💀 領主戰' : '標準'}
+                          </button>
+                        </div>
                       </div>
-                      <div className="font-tech text-[8px] text-amber-300/95 tracking-wider mt-0.5">
-                        {quickBossToggle ? `BOSS · ${st.sub.split(' ')[0]}` : st.sub}
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {[
+                          { mode: 'vocab' as const, Icon: Radio, title: '無線電求生', bossTitle: '生字領主', sub: '生字 VOCAB' },
+                          { mode: 'grammar' as const, Icon: ShieldAlert, title: '閘口捉假員', bossTitle: '文法領主', sub: '文法 GRAMMAR' },
+                          { mode: 'listening' as const, Icon: Coffee, title: '深夜調配室', bossTitle: '聆聽領主', sub: '聆聽 LISTENING' },
+                        ].map((st) => {
+                          const IconComp = st.Icon;
+                          return (
+                            <button
+                              key={st.mode}
+                              type="button"
+                              onClick={() => {
+                                audioEngine.playSfx(quickBossToggle ? 'boss_alarm' : 'click');
+                                const firstSector = sectors[0];
+                                launchMission({
+                                  mode: st.mode,
+                                  sector: firstSector,
+                                  nodeId: `quick_${st.mode}_${quickBossToggle ? 'boss' : 'daily'}`,
+                                  isBossNode: quickBossToggle,
+                                  expBonusMult: (overdriveExpToggle ? 1.6 : 1.0) * (quickBossToggle ? 1.25 : 1.0),
+                                  coinBonusMult: overdriveExpToggle ? 1.3 : 1.0,
+                                });
+                              }}
+                              className={`py-2 px-1 text-center border transition active:scale-95 flex flex-col items-center ${
+                                quickBossToggle
+                                  ? 'border-rose-500/65 bg-rose-950/50 hover:bg-rose-900/55 text-rose-200'
+                                  : overdriveExpToggle
+                                  ? 'border-amber-400/60 bg-amber-950/35 hover:border-amber-300 text-amber-300'
+                                  : 'border-cyan-400/30 bg-[#08192b]/85 hover:border-cyan-300 text-cyan-300'
+                              }`}
+                            >
+                              <IconComp className="w-4 h-4" />
+                              <div className="text-[11px] font-black text-white mt-1 leading-tight">
+                                {quickBossToggle ? st.bossTitle : st.title}
+                              </div>
+                              <div className="font-tech text-[8px] text-amber-300/95 tracking-wider mt-0.5">
+                                {quickBossToggle ? `BOSS · ${st.sub.split(' ')[0]}` : st.sub}
+                              </div>
+                            </button>
+                          );
+                        })}
                       </div>
-                    </button>
-                  );
-                })}
-              </div>
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
             </div>
 
             {/* 宿敵復仇與退件急件條 */}
@@ -627,7 +702,7 @@ export const LobbyScreen: React.FC = () => {
         <div className="max-w-3xl mx-auto grid grid-cols-6 gap-1">
           {[
             { id: 'operators' as const, label: '幹員編成', icon: Users },
-            { id: 'gacha' as const, label: '招募終端', icon: Sparkles },
+            { id: 'gacha' as const, label: '招募終端', icon: Sparkles, tour: 'nav-gacha', badge: canTenPull ? '10x' : canSinglePull ? '●' : undefined },
             { id: 'archive' as const, label: '急救圖鑑', icon: BookOpen },
             { id: 'achievements' as const, label: '勳章分享', icon: Award },
             { id: 'shop' as const, label: '補給站', icon: Store },
@@ -637,12 +712,18 @@ export const LobbyScreen: React.FC = () => {
             return (
               <button
                 key={item.id}
+                data-tour={item.tour}
                 onClick={() => {
                   audioEngine.playSfx('click');
                   setView(item.id);
                 }}
-                className="flex flex-col items-center justify-center py-1 text-slate-300 hover:text-cyan-300 transition group"
+                className="relative flex flex-col items-center justify-center py-1 text-slate-300 hover:text-cyan-300 transition group"
               >
+                {item.badge && (
+                  <span className="absolute top-0 right-1.5 px-1 rounded-full bg-amber-400 text-slate-950 font-tech text-[8px] font-black leading-tight animate-pulse">
+                    {item.badge}
+                  </span>
+                )}
                 <Icon className="w-4 h-4 mb-0.5 group-hover:-translate-y-0.5 transition" />
                 <span className="text-[10px] font-bold tracking-tight">{item.label}</span>
               </button>
@@ -720,7 +801,18 @@ export const LobbyScreen: React.FC = () => {
               }}
               className="w-full border border-cyan-400/50 bg-cyan-500/15 hover:bg-cyan-500/25 py-2.5 text-xs font-bold text-cyan-200 flex items-center justify-center gap-2 transition"
             >
-              <GraduationCap className="w-4 h-4 text-cyan-300" /> 重溫 3.0 全功能互動教學導覽
+              <GraduationCap className="w-4 h-4 text-cyan-300" /> 重溫 3.0 實戰演練導覽
+            </button>
+
+            <button
+              onClick={() => {
+                audioEngine.playSfx('click');
+                setShowSettingsModal(false);
+                startLobbyTour();
+              }}
+              className="w-full border border-white/20 bg-white/5 hover:bg-white/10 py-2 text-xs font-bold text-slate-200 flex items-center justify-center gap-2 transition"
+            >
+              <Compass className="w-4 h-4 text-amber-300" /> 重看艦橋聚光燈指引
             </button>
 
             <button

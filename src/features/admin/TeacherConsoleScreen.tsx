@@ -23,12 +23,14 @@ import {
   Sparkles,
   Terminal,
   Ticket,
+  Volume2,
   Wand2,
   X,
 } from 'lucide-react';
 import {
   apiClient,
   type AdminOverviewData,
+  type ListeningAudioAuditResult,
 } from '../../api/client';
 import { useGameStore } from '../../stores/useGameStore';
 import type { LevelGroup } from '../../types/game';
@@ -213,6 +215,12 @@ export const TeacherConsoleScreen: React.FC = () => {
   const [migrating, setMigrating] = useState(false);
   const [dedupingGate, setDedupingGate] = useState(false);
 
+  // Tab 2: Listening ElevenLabs R2 Audio Audit & Backfill
+  const [audioAudit, setAudioAudit] = useState<ListeningAudioAuditResult | null>(null);
+  const [auditingAudio, setAuditingAudio] = useState(false);
+  const [audioSheetFilter, setAudioSheetFilter] = useState<'ALL' | 'Lounge_Orders' | 'Listening_Pool' | 'Weekly_Cases'>('ALL');
+  const [backfillingAudio, setBackfillingAudio] = useState(false);
+
   // Tab 3: Pre-class report & WhatsApp / Push filters
   const [studentClassFilter, setStudentClassFilter] = useState('ALL');
   const [onlyOffline, setOnlyOffline] = useState(true);
@@ -317,6 +325,85 @@ export const TeacherConsoleScreen: React.FC = () => {
     setSavingClass(false);
     showToast(res.message || (res.success ? '已更新班別單元' : '更新失敗'), !res.success);
     if (res.success) await loadLiveOverview(adminPin);
+  };
+
+  const handleAuditListeningAudio = async () => {
+    setAuditingAudio(true);
+    if (isDemo) {
+      setTimeout(() => {
+        setAudioAudit({
+          success: true,
+          r2Configured: true,
+          totalR2Ok: 14,
+          totalDriveOnly: 1,
+          totalMissing: 3,
+          summary: [
+            { sheetName: 'Lounge_Orders', displayName: '3.0 深夜調配室 (Lounge_Orders)', total: 10, r2Ok: 8, driveOnly: 0, missing: 2 },
+            { sheetName: 'Listening_Pool', displayName: '舊聆聽題庫 (Listening_Pool)', total: 6, r2Ok: 5, driveOnly: 1, missing: 0 },
+            { sheetName: 'Weekly_Cases', displayName: '每週重案組口供 (Weekly_Cases)', total: 2, r2Ok: 1, driveOnly: 0, missing: 1 },
+          ],
+          missingItems: [
+            { sheetName: 'Lounge_Orders', rowIndex: 9, id: 'LNG_JS_G_4102_0', level: 'JS', module: 'UNIT_Smart_City_JS', label: '戰術官・凱爾 (Self-Correction)', status: 'MISSING', hasDialogue: true },
+            { sheetName: 'Lounge_Orders', rowIndex: 10, id: 'LNG_HS_V_4102_1', level: 'HS', module: 'UNIT_AI_Ethics_HS', label: '神秘評審 (Sarcastic Tone)', status: 'MISSING', hasDialogue: true },
+            { sheetName: 'Listening_Pool', rowIndex: 5, id: 'L0005', level: 'Basic', module: 'L_Travel_JS', label: 'What time does the shuttle depart?', status: 'DRIVE_ONLY', hasDialogue: true },
+            { sheetName: 'Weekly_Cases', rowIndex: 3, id: 'CASE_2026W51_JS_02', level: 'JS', module: 'CASE_Cyber_JS', label: '重案：通訊室失竊案', status: 'MISSING', hasDialogue: true },
+          ],
+        });
+        setAuditingAudio(false);
+        showToast('[示範] 已完成全庫聆聽音檔掃描：發現 4 筆缺失或未上 R2');
+      }, 450);
+      return;
+    }
+    try {
+      const res = await apiClient.adminAuditListeningAudio(adminPin);
+      if (res.success) {
+        setAudioAudit(res);
+        const needCount = (res.totalMissing || 0) + (res.totalDriveOnly || 0);
+        showToast(
+          needCount > 0
+            ? `🔍 掃描完成：共有 ${needCount} 筆聆聽題目未有 ElevenLabs R2 音檔`
+            : '✅ 太棒了！全部聆聽題目均已備齊 ElevenLabs R2 音檔！'
+        );
+      } else {
+        showToast(res.message || '掃描音檔失敗', true);
+      }
+    } catch {
+      showToast('連線失敗，請確認已推送最新 user-db 後端', true);
+    } finally {
+      setAuditingAudio(false);
+    }
+  };
+
+  const handleBackfillListeningAudio = async () => {
+    setBackfillingAudio(true);
+    if (isDemo) {
+      setTimeout(() => {
+        setBackfillingAudio(false);
+        setAudioAudit((prev) =>
+          prev
+            ? {
+                ...prev,
+                totalR2Ok: prev.totalR2Ok + prev.missingItems.length,
+                totalMissing: 0,
+                totalDriveOnly: 0,
+                summary: prev.summary.map((s) => ({ ...s, r2Ok: s.total, missing: 0, driveOnly: 0 })),
+                missingItems: [],
+              }
+            : prev
+        );
+        showToast('[示範] 已一鍵補生 ElevenLabs R2 音檔並寫入 Content_DB！');
+      }, 700);
+      return;
+    }
+    try {
+      const res = await apiClient.adminBackfillListeningAudio(adminPin, audioSheetFilter, 5);
+      showToast(res.message || (res.success ? '已補生音檔' : '補生失敗'), !res.success);
+      await handleAuditListeningAudio();
+    } catch {
+      showToast('補生逾時或連線異常，請再試一次（已補好的行會自動跳過）', true);
+    } finally {
+      setBackfillingAudio(false);
+    }
   };
 
   const handleAddClass = () => {
@@ -1286,6 +1373,145 @@ export const TeacherConsoleScreen: React.FC = () => {
                     {dedupingGate ? 'CLEANING DUPLICATES...' : '一鍵清理 Gate_Reports 重複遷移紀錄'}
                   </button>
                 </div>
+              </div>
+
+              {/* 🎙️ 全寬：聆聽題庫 ElevenLabs R2 音檔體檢 ＋ 一鍵批量補生 */}
+              <div className="lg:col-span-3 brushed-steel border-t-4 border-emerald-400 p-4 space-y-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="font-tech text-[10px] tracking-[0.22em] text-emerald-300 font-bold flex items-center gap-1.5">
+                      <Volume2 className="w-3.5 h-3.5" /> ELEVENLABS AUDIO AUDITOR // 聆聽音檔體檢與一鍵補生
+                    </div>
+                    <h2 className="text-sm sm:text-base font-black text-white mt-0.5">
+                      一鍵掃描 <code className="text-amber-300">Lounge_Orders</code>・<code className="text-cyan-300">Listening_Pool</code>・<code className="text-rose-300">Weekly_Cases</code> 缺失音檔並直傳 R2
+                    </h2>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={auditingAudio}
+                      onClick={handleAuditListeningAudio}
+                      className="inline-flex items-center gap-1.5 border border-emerald-400 bg-emerald-500/15 hover:bg-emerald-500/25 px-3.5 py-2 font-tech text-xs font-black text-emerald-200 disabled:opacity-45 transition"
+                    >
+                      <Search className="w-3.5 h-3.5" />
+                      {auditingAudio ? '掃描全庫中...' : '立即掃描缺失音檔'}
+                    </button>
+
+                    {audioAudit && audioAudit.totalMissing + audioAudit.totalDriveOnly > 0 && (
+                      <button
+                        type="button"
+                        disabled={backfillingAudio}
+                        onClick={handleBackfillListeningAudio}
+                        className="clip-chamfer-sm inline-flex items-center gap-1.5 bg-amber-400 hover:bg-amber-300 px-4 py-2 font-display text-xs font-black text-slate-950 disabled:opacity-45 transition"
+                      >
+                        <Volume2 className="w-3.5 h-3.5" />
+                        {backfillingAudio
+                          ? '正在合成並上傳 R2...'
+                          : `一鍵補生 ElevenLabs R2 音檔（每批 5 題）`}
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {!audioAudit ? (
+                  <div className="bg-black/45 border border-white/10 px-4 py-3 text-xs text-slate-300">
+                    按右上角「<strong className="text-emerald-300">立即掃描缺失音檔</strong>」，即時列出所有尚未生成 ElevenLabs R2 MP3（或仍用舊 Google Drive 連結）嘅聆聽題目，並可直接在這裡分批一鍵補齊，無需逐行開 Google Sheet 檢查。
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {/* 各分頁音檔覆蓋率卡片 */}
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                      {audioAudit.summary.map((s) => {
+                        const need = s.missing + s.driveOnly;
+                        const active = audioSheetFilter === s.sheetName;
+                        return (
+                          <button
+                            key={s.sheetName}
+                            type="button"
+                            onClick={() => setAudioSheetFilter(active ? 'ALL' : s.sheetName)}
+                            className={`p-3 border text-left transition ${
+                              active
+                                ? 'border-cyan-400 bg-cyan-500/15'
+                                : need > 0
+                                ? 'border-amber-400/50 bg-amber-950/20 hover:border-amber-300'
+                                : 'border-emerald-500/40 bg-emerald-950/20'
+                            }`}
+                          >
+                            <div className="font-tech text-[10px] text-slate-300 font-bold truncate">
+                              {s.displayName}
+                            </div>
+                            <div className="flex items-baseline justify-between mt-1.5">
+                              <span className="font-display text-lg font-black text-white">
+                                {s.r2Ok} / {s.total}
+                              </span>
+                              <span
+                                className={`font-tech text-[10px] font-black px-1.5 py-0.5 ${
+                                  need > 0
+                                    ? 'bg-rose-500/20 text-rose-300 border border-rose-500/40'
+                                    : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                                }`}
+                              >
+                                {need > 0 ? `缺 ${need} 筆` : '100% R2 ✓'}
+                              </span>
+                            </div>
+                            {s.driveOnly > 0 && (
+                              <div className="font-tech text-[9px] text-amber-300 mt-0.5">
+                                含 {s.driveOnly} 筆舊 Drive 連結待升級 R2
+                              </div>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {/* 缺失項目明細表 */}
+                    {audioAudit.missingItems.filter((it) => audioSheetFilter === 'ALL' || it.sheetName === audioSheetFilter).length === 0 ? (
+                      <div className="bg-emerald-950/25 border border-emerald-500/40 px-4 py-3 text-xs text-emerald-200 font-bold flex items-center gap-2">
+                        <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                        {audioSheetFilter === 'ALL'
+                          ? '全庫所有聆聽題目均已擁有正式 ElevenLabs R2 音檔！'
+                          : `${audioSheetFilter} 內所有題目均已備齊 R2 音檔！`}
+                      </div>
+                    ) : (
+                      <div className="bg-black/55 border border-white/10 max-h-60 overflow-y-auto divide-y divide-white/10">
+                        {audioAudit.missingItems
+                          .filter((it) => audioSheetFilter === 'ALL' || it.sheetName === audioSheetFilter)
+                          .map((it) => (
+                            <div
+                              key={`${it.sheetName}_${it.rowIndex}_${it.id}`}
+                              className="px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs"
+                            >
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span className="font-tech text-[10px] px-1.5 py-0.5 bg-slate-800 border border-white/15 text-cyan-300 shrink-0">
+                                  {it.sheetName} #{it.rowIndex}
+                                </span>
+                                <span className="font-tech font-bold text-white shrink-0">{it.id}</span>
+                                {it.level && (
+                                  <span className="font-tech text-[10px] text-amber-300 shrink-0">{it.level}</span>
+                                )}
+                                <span className="text-slate-300 truncate">{it.label || it.module}</span>
+                              </div>
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <span className="font-tech text-[9px] text-slate-400 max-w-[140px] truncate">
+                                  {it.module}
+                                </span>
+                                <span
+                                  className={`font-tech text-[9px] font-black px-1.5 py-0.5 border ${
+                                    it.status === 'DRIVE_ONLY'
+                                      ? 'border-amber-400/50 bg-amber-500/15 text-amber-200'
+                                      : 'border-rose-500/50 bg-rose-500/20 text-rose-200'
+                                  }`}
+                                >
+                                  {it.status === 'DRIVE_ONLY' ? '舊 Drive 連結' : '缺 ElevenLabs 音檔'}
+                                </span>
+                              </div>
+                            </div>
+                          ))}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
           )}

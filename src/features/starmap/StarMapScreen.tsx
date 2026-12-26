@@ -19,10 +19,7 @@ import {
   Wrench,
 } from 'lucide-react';
 import { audioEngine } from '../../audio/audioEngine';
-import {
-  hasSeenModeTutorial,
-  ModeTutorialOverlay,
-} from '../../components/ModeTutorialOverlay';
+import { ModeTutorialOverlay } from '../../components/ModeTutorialOverlay';
 import { MEDIA_ASSETS, NAVIGATORS } from '../../config/assets';
 import {
   ROGUELITE_EVENTS,
@@ -65,7 +62,8 @@ export const StarMapScreen: React.FC = () => {
 
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [bossMode, setBossMode] = useState<SubjectMode>('vocab');
-  const [showTutorial, setShowTutorial] = useState(!hasSeenModeTutorial('starmap'));
+  // 取消阻斷式彈窗，保留頂部 ? 手冊鍵隨時查閱
+  const [showTutorial, setShowTutorial] = useState(false);
 
   // Event & Supply Modals
   const [activeEventModal, setActiveEventModal] = useState<{ nodeId: string; event: RogueliteRandomEvent } | null>(null);

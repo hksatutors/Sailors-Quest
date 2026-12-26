@@ -20,10 +20,7 @@ import {
 } from '../../components/CombatJuiceFx';
 import { LiveOscilloscope } from '../../components/GameProps';
 import { RollingNumber } from '../../components/RollingNumber';
-import {
-  hasSeenModeTutorial,
-  ModeTutorialOverlay,
-} from '../../components/ModeTutorialOverlay';
+import { ModeTutorialOverlay } from '../../components/ModeTutorialOverlay';
 import { BossFinisherOverlay } from '../../components/TactileGestures';
 import { getEnemyByMode, getOperatorDisplayUrl, MEDIA_ASSETS } from '../../config/assets';
 import { getFullModePack } from '../../config/episodesData';
@@ -71,7 +68,8 @@ export const RadioOpsScreen: React.FC = () => {
   const getOp = (idx: number) => squad[idx % Math.max(1, squad.length)] || null;
 
   const [phase, setPhase] = useState<'intel' | 'live' | 'finisher' | 'summary'>('intel');
-  const [showTutorial, setShowTutorial] = useState(!hasSeenModeTutorial('radio'));
+  // 取消入關阻斷式教學框，改用關卡內零干擾動態手勢提示（頂部 ? 掣隨時可打開完整手冊）
+  const [showTutorial, setShowTutorial] = useState(false);
   const [hp, setHp] = useState(isRoguelite && activeRun ? activeRun.hullHp : isSP ? 4 : 3);
   const [combo, setCombo] = useState(0);
   const [peakCombo, setPeakCombo] = useState(0);
@@ -656,6 +654,15 @@ export const RadioOpsScreen: React.FC = () => {
                   </>
                 )}
               </div>
+
+              {/* 關卡內零干擾手勢提示（第 1 題自動提示點擊或拖曳，答完即消失） */}
+              {waveIdx === 0 && !replyFlash && (
+                <div className="relative z-20 mt-1.5 flex justify-center pointer-events-none">
+                  <div className="bg-cyan-500/20 border border-cyan-400/60 px-3 py-1 font-tech text-[10px] font-black text-cyan-200 tracking-wide animate-pulse">
+                    👆 點擊或向上拖曳下方生字晶片空投指令
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
