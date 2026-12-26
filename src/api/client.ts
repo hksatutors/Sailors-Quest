@@ -118,6 +118,32 @@ export interface ListeningAudioAuditResult {
   missingItems: ListeningAudioMissingItem[];
 }
 
+export interface DemoAudioLevelSummary {
+  level: 'SP' | 'JS' | 'HS';
+  total: number;
+  exists: number;
+  missing: number;
+}
+
+export interface DemoAudioItem {
+  key: string;
+  level: 'SP' | 'JS' | 'HS';
+  category: 'VOCAB' | 'LOUNGE' | 'CASE';
+  label: string;
+  exists: boolean;
+  httpCode: number;
+}
+
+export interface DemoAudioAuditResult {
+  success: boolean;
+  message?: string;
+  total: number;
+  totalExists: number;
+  totalMissing: number;
+  byLevel: DemoAudioLevelSummary[];
+  items: DemoAudioItem[];
+}
+
 export interface AdminOverviewData {
   todayStr: string;
   weekKey: string;
@@ -1089,6 +1115,50 @@ export const apiClient = {
       adminPin,
       sheetName,
       maxCount,
+    });
+  },
+
+  async adminAuditDemoAudio(adminPin: string): Promise<DemoAudioAuditResult> {
+    return postGas<DemoAudioAuditResult>({
+      action: 'adminAuditDemoAudio',
+      adminPin,
+    });
+  },
+
+  async adminGenerateDemoAudio(
+    adminPin: string,
+    scope: 'ALL' | 'SP' | 'JS' | 'HS' = 'ALL',
+    maxCount = 5
+  ) {
+    return postGas<{
+      success: boolean;
+      processed?: number;
+      failed?: number;
+      remaining?: number;
+      logs?: string[];
+      message?: string;
+    }>({
+      action: 'adminGenerateDemoAudio',
+      adminPin,
+      scope,
+      maxCount,
+    });
+  },
+
+  async adminMigrateListeningV3(adminPin: string, moduleTag = '') {
+    return postGas<{
+      success: boolean;
+      message?: string;
+      count?: number;
+      audioOk?: number;
+      moduleTag?: string;
+      remainingCount?: number;
+      alreadyMigrated?: boolean;
+      allMigrated?: boolean;
+    }>({
+      action: 'adminMigrateListeningV3',
+      adminPin,
+      moduleTag,
     });
   },
 

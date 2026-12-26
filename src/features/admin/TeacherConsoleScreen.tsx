@@ -30,6 +30,7 @@ import {
 import {
   apiClient,
   type AdminOverviewData,
+  type DemoAudioAuditResult,
   type ListeningAudioAuditResult,
 } from '../../api/client';
 import { useGameStore } from '../../stores/useGameStore';
@@ -211,15 +212,23 @@ export const TeacherConsoleScreen: React.FC = () => {
   const [genCase, setGenCase] = useState(false);
   const [genTargetClasses, setGenTargetClasses] = useState<string[]>([]);
   const [generating, setGenerating] = useState(false);
+  const [migrateKind, setMigrateKind] = useState<'grammar' | 'listening'>('grammar');
   const [migrateModTag, setMigrateModTag] = useState('');
   const [migrating, setMigrating] = useState(false);
   const [dedupingGate, setDedupingGate] = useState(false);
+  const [migrateListenTag, setMigrateListenTag] = useState('');
+  const [migratingListen, setMigratingListen] = useState(false);
 
-  // Tab 2: Listening ElevenLabs R2 Audio Audit & Backfill
+  // Tab 2: Listening ElevenLabs R2 Audio Audit & Backfill + 3.0 Demo R2 HEAD Audit
+  const [audioAuditMode, setAudioAuditMode] = useState<'pool' | 'demo'>('pool');
   const [audioAudit, setAudioAudit] = useState<ListeningAudioAuditResult | null>(null);
   const [auditingAudio, setAuditingAudio] = useState(false);
   const [audioSheetFilter, setAudioSheetFilter] = useState<'ALL' | 'Lounge_Orders' | 'Listening_Pool' | 'Weekly_Cases'>('ALL');
   const [backfillingAudio, setBackfillingAudio] = useState(false);
+  const [demoAudioAudit, setDemoAudioAudit] = useState<DemoAudioAuditResult | null>(null);
+  const [auditingDemoAudio, setAuditingDemoAudio] = useState(false);
+  const [demoAudioScope, setDemoAudioScope] = useState<'ALL' | 'SP' | 'JS' | 'HS'>('ALL');
+  const [generatingDemoAudio, setGeneratingDemoAudio] = useState(false);
 
   // Tab 3: Pre-class report & WhatsApp / Push filters
   const [studentClassFilter, setStudentClassFilter] = useState('ALL');
@@ -403,6 +412,124 @@ export const TeacherConsoleScreen: React.FC = () => {
       showToast('補生逾時或連線異常，請再試一次（已補好的行會自動跳過）', true);
     } finally {
       setBackfillingAudio(false);
+    }
+  };
+
+  const handleAuditDemoAudio = async () => {
+    setAuditingDemoAudio(true);
+    if (isDemo) {
+      setTimeout(() => {
+        setDemoAudioAudit({
+          success: true,
+          total: 30,
+          totalExists: 12,
+          totalMissing: 18,
+          byLevel: [
+            { level: 'SP', total: 10, exists: 4, missing: 6 },
+            { level: 'JS', total: 10, exists: 4, missing: 6 },
+            { level: 'HS', total: 10, exists: 4, missing: 6 },
+          ],
+          items: [
+            { key: 'Questions/Audio/DEMO_SP_V_01.mp3', level: 'SP', category: 'VOCAB', label: 'SP 生字① brave', exists: true, httpCode: 200 },
+            { key: 'Questions/Audio/DEMO3_SP_LNG_01.mp3', level: 'SP', category: 'LOUNGE', label: 'SP 調配室 1：萊拉改口', exists: false, httpCode: 404 },
+            { key: 'Questions/Audio/DEMO3_SP_CASE_01.mp3', level: 'SP', category: 'CASE', label: 'SP 重案組口供', exists: false, httpCode: 404 },
+            { key: 'Questions/Audio/DEMO3_JS_LNG_01.mp3', level: 'JS', category: 'LOUNGE', label: 'JS 調配室 1：凱爾改口', exists: false, httpCode: 404 },
+            { key: 'Questions/Audio/DEMO3_HS_LNG_01.mp3', level: 'HS', category: 'LOUNGE', label: 'HS 調配室 1：萊拉反諷', exists: false, httpCode: 404 },
+          ],
+        });
+        setAuditingDemoAudio(false);
+        showToast('[示範] 已完成 R2 實時檢測：舊 12 段生字已有，新 18 段 3.0 調配室與重案組待補生');
+      }, 450);
+      return;
+    }
+    try {
+      const res = await apiClient.adminAuditDemoAudio(adminPin);
+      if (res.success) {
+        setDemoAudioAudit(res);
+        showToast(
+          res.totalMissing > 0
+            ? `🎙️ R2 實查完成：${res.totalExists}/${res.total} 已有，尚缺 ${res.totalMissing} 段 3.0 Demo 音檔`
+            : `✅ 全部 ${res.total} 段 3.0 Demo 音檔均已存在於 Cloudflare R2！`
+        );
+      } else {
+        showToast(res.message || '檢測 Demo 音檔失敗', true);
+      }
+    } catch {
+      showToast('連線失敗，請確認 user-db 已發布最新 Web App 版本', true);
+    } finally {
+      setAuditingDemoAudio(false);
+    }
+  };
+
+  const handleGenerateDemoAudio = async () => {
+    setGeneratingDemoAudio(true);
+    if (isDemo) {
+      setTimeout(() => {
+        setGeneratingDemoAudio(false);
+        setDemoAudioAudit((prev) =>
+          prev
+            ? {
+                ...prev,
+                totalExists: prev.total,
+                totalMissing: 0,
+                byLevel: prev.byLevel.map((b) => ({ ...b, exists: b.total, missing: 0 })),
+                items: prev.items.map((it) => ({ ...it, exists: true, httpCode: 200 })),
+              }
+            : prev
+        );
+        showToast('[示範] 已批量生成 ElevenLabs 3.0 Demo 音檔並直傳 R2！');
+      }, 650);
+      return;
+    }
+    try {
+      const res = await apiClient.adminGenerateDemoAudio(adminPin, demoAudioScope, 5);
+      showToast(res.message || (res.success ? '已補生 Demo 音檔' : '補生失敗'), !res.success);
+      await handleAuditDemoAudio();
+    } catch {
+      showToast('補生逾時或連線異常，請再按一次繼續（已上 R2 的會自動跳過）', true);
+    } finally {
+      setGeneratingDemoAudio(false);
+    }
+  };
+
+  const handleMigrateListening = async () => {
+    setMigratingListen(true);
+    if (isDemo && overview) {
+      const nextPending = overview.availableModules.find(
+        (m) => m.kinds.includes('LEGACY_LISTENING') && !m.kinds.includes('V3_LOUNGE')
+      );
+      const chosen = migrateListenTag || nextPending?.tag || '';
+      if (!chosen) {
+        setMigratingListen(false);
+        showToast('全部舊聆聽模組均已升級至 Lounge_Orders！');
+        return;
+      }
+      setTimeout(() => {
+        setOverview({
+          ...overview,
+          availableModules: overview.availableModules.map((m) =>
+            m.tag === chosen && !m.kinds.includes('V3_LOUNGE')
+              ? { ...m, kinds: [...m.kinds, 'V3_LOUNGE'], totalRows: m.totalRows + 5 }
+              : m
+          ),
+        });
+        setMigrateListenTag('');
+        setMigratingListen(false);
+        showToast(`[示範] 舊聆聽模組 ${chosen} 已升級寫入 Lounge_Orders（5 單＋ElevenLabs R2 音檔）！`);
+      }, 600);
+      return;
+    }
+    try {
+      const res = await apiClient.adminMigrateListeningV3(adminPin, migrateListenTag);
+      showToast(res.message || (res.success ? '聆聽遷移完成' : '遷移失敗'), !res.success);
+      if (res.success) {
+        setMigrateListenTag('');
+        await loadLiveOverview(adminPin);
+      }
+    } catch {
+      showToast('遷移逾時或連線異常，請確認已發布最新 user-db 版本', true);
+    } finally {
+      setMigratingListen(false);
     }
   };
 
@@ -720,6 +847,16 @@ export const TeacherConsoleScreen: React.FC = () => {
   const pendingLegacyGrammarCount = useMemo(
     () => legacyGrammarModules.filter((m) => !m.kinds.includes('V3_GATE')).length,
     [legacyGrammarModules]
+  );
+
+  const legacyListeningModules = useMemo(
+    () => (overview?.availableModules || []).filter((m) => m.kinds.includes('LEGACY_LISTENING')),
+    [overview]
+  );
+
+  const pendingLegacyListeningCount = useMemo(
+    () => legacyListeningModules.filter((m) => !m.kinds.includes('V3_LOUNGE')).length,
+    [legacyListeningModules]
   );
 
   const pendingVoucherCount = (overview?.vouchers || []).filter((v) => v.status !== 'REDEEMED').length;
@@ -1296,220 +1433,442 @@ export const TeacherConsoleScreen: React.FC = () => {
                 </button>
               </div>
 
-              {/* 右側：舊文法一鍵遷移卡 */}
+              {/* 右側：舊題一鍵升級卡（支援 舊文法 ➔ Gate_Reports 及 舊聆聽 ➔ Lounge_Orders＋自動配音！） */}
               <div className="brushed-steel border-t-4 border-amber-400 p-4 flex flex-col justify-between space-y-4">
                 <div className="space-y-3">
                   <div>
                     <div className="font-tech text-[10px] tracking-[0.2em] text-amber-300 font-bold">
-                      LEGACY MIGRATOR // 舊題升級
+                      LEGACY MIGRATOR // 舊題一鍵升級 3.0
                     </div>
-                    <h2 className="text-sm font-black text-white mt-0.5">
-                      舊 Grammar_Pool ➔ 閘口捉假幹員
-                    </h2>
-                    <p className="text-xs text-slate-300 mt-1 leading-relaxed">
-                      生字舊題庫 (<code className="text-cyan-300">Vocab_Pool</code>) 已由後端自動零搬移兼容；舊文法題庫只需按以下一鍵即可批量改寫成「真假幹員歸艦報告」寫入 <code className="text-amber-300">Gate_Reports</code>，原表完全保留不覆蓋。
-                    </p>
+                    <div className="grid grid-cols-2 gap-1.5 mt-2">
+                      <button
+                        type="button"
+                        onClick={() => setMigrateKind('grammar')}
+                        className={`py-1.5 px-2 border font-tech text-[11px] font-black transition ${
+                          migrateKind === 'grammar'
+                            ? 'border-amber-400 bg-amber-400 text-slate-950'
+                            : 'border-white/15 bg-black/50 text-slate-300 hover:border-amber-400/50'
+                        }`}
+                      >
+                        文法 ➔ 閘口 ({pendingLegacyGrammarCount})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setMigrateKind('listening')}
+                        className={`py-1.5 px-2 border font-tech text-[11px] font-black transition ${
+                          migrateKind === 'listening'
+                            ? 'border-cyan-400 bg-cyan-400 text-slate-950'
+                            : 'border-white/15 bg-black/50 text-slate-300 hover:border-cyan-400/50'
+                        }`}
+                      >
+                        聆聽 ➔ 調配室 ({pendingLegacyListeningCount})
+                      </button>
+                    </div>
                   </div>
 
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between font-tech text-[10px]">
-                      <span className="text-slate-400">揀選舊文法模組（留空自動轉下一個待遷移）：</span>
-                      <span className="text-amber-300 font-bold">
-                        尚餘 {pendingLegacyGrammarCount} / {legacyGrammarModules.length}
-                      </span>
-                    </div>
-                    <div className="flex flex-wrap gap-1.5 max-h-44 overflow-y-auto">
-                      {legacyGrammarModules.map((m) => {
-                        const alreadyDone = m.kinds.includes('V3_GATE');
-                        const selected = migrateModTag === m.tag;
-                        return (
-                          <button
-                            key={m.tag}
-                            type="button"
-                            disabled={alreadyDone}
-                            onClick={() => setMigrateModTag((prev) => (prev === m.tag ? '' : m.tag))}
-                            className={`px-2.5 py-1.5 border font-tech text-[11px] font-bold transition ${
-                              alreadyDone
-                                ? 'border-emerald-500/35 bg-emerald-950/30 text-emerald-300/80 cursor-default'
-                                : selected
-                                ? 'border-amber-400 bg-amber-400 text-slate-950'
-                                : 'border-white/15 bg-black/50 text-slate-200 hover:border-amber-400/60'
-                            }`}
-                          >
-                            {alreadyDone ? '✓ ' : ''}
-                            {m.tag} ({m.totalRows})
-                          </button>
-                        );
-                      })}
-                      {legacyGrammarModules.length === 0 && (
-                        <div className="text-xs text-slate-500">暫未掃描到舊 Grammar_Pool 模組</div>
-                      )}
-                    </div>
-                  </div>
+                  {migrateKind === 'grammar' ? (
+                    <>
+                      <div>
+                        <h2 className="text-sm font-black text-white">
+                          舊 Grammar_Pool ➔ 閘口捉假幹員
+                        </h2>
+                        <p className="text-xs text-slate-300 mt-1 leading-relaxed">
+                          一鍵改寫舊文法模組為「真假幹員歸艦報告」寫入 <code className="text-amber-300">Gate_Reports</code>，原表完全保留。
+                        </p>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between font-tech text-[10px]">
+                          <span className="text-slate-400">揀選舊文法模組（留空自動轉下一個）：</span>
+                          <span className="text-amber-300 font-bold">
+                            尚餘 {pendingLegacyGrammarCount} / {legacyGrammarModules.length}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap gap-1.5 max-h-44 overflow-y-auto">
+                          {legacyGrammarModules.map((m) => {
+                            const alreadyDone = m.kinds.includes('V3_GATE');
+                            const selected = migrateModTag === m.tag;
+                            return (
+                              <button
+                                key={m.tag}
+                                type="button"
+                                disabled={alreadyDone}
+                                onClick={() => setMigrateModTag((prev) => (prev === m.tag ? '' : m.tag))}
+                                className={`px-2.5 py-1.5 border font-tech text-[11px] font-bold transition ${
+                                  alreadyDone
+                                    ? 'border-emerald-500/35 bg-emerald-950/30 text-emerald-300/80 cursor-default'
+                                    : selected
+                                    ? 'border-amber-400 bg-amber-400 text-slate-950'
+                                    : 'border-white/15 bg-black/50 text-slate-200 hover:border-amber-400/60'
+                                }`}
+                              >
+                                {alreadyDone ? '✓ ' : ''}
+                                {m.tag} ({m.totalRows})
+                              </button>
+                            );
+                          })}
+                          {legacyGrammarModules.length === 0 && (
+                            <div className="text-xs text-slate-500">暫未掃描到舊 Grammar_Pool 模組</div>
+                          )}
+                        </div>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div>
+                        <h2 className="text-sm font-black text-white">
+                          舊 Listening_Pool ➔ 深夜調配室 (自動開分頁＋配音)
+                        </h2>
+                        <p className="text-xs text-slate-300 mt-1 leading-relaxed">
+                          將舊聆聽單元升級成 3.0「2 位常客＋3 位 VIP Boss」訂單寫入 <code className="text-cyan-300">Lounge_Orders</code>，並同步呼叫 ElevenLabs 合成 R2 雙聲線 MP3！
+                        </p>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between font-tech text-[10px]">
+                          <span className="text-slate-400">揀選舊聆聽模組（留空自動轉下一個）：</span>
+                          <span className="text-cyan-300 font-bold">
+                            尚餘 {pendingLegacyListeningCount} / {legacyListeningModules.length}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap gap-1.5 max-h-44 overflow-y-auto">
+                          {legacyListeningModules.map((m) => {
+                            const alreadyDone = m.kinds.includes('V3_LOUNGE');
+                            const selected = migrateListenTag === m.tag;
+                            return (
+                              <button
+                                key={m.tag}
+                                type="button"
+                                disabled={alreadyDone}
+                                onClick={() => setMigrateListenTag((prev) => (prev === m.tag ? '' : m.tag))}
+                                className={`px-2.5 py-1.5 border font-tech text-[11px] font-bold transition ${
+                                  alreadyDone
+                                    ? 'border-emerald-500/35 bg-emerald-950/30 text-emerald-300/80 cursor-default'
+                                    : selected
+                                    ? 'border-cyan-400 bg-cyan-400 text-slate-950'
+                                    : 'border-white/15 bg-black/50 text-slate-200 hover:border-cyan-400/60'
+                                }`}
+                              >
+                                {alreadyDone ? '✓ ' : ''}
+                                {m.tag} ({m.totalRows})
+                              </button>
+                            );
+                          })}
+                          {legacyListeningModules.length === 0 && (
+                            <div className="text-xs text-slate-500">暫未掃描到舊 Listening_Pool 模組</div>
+                          )}
+                        </div>
+                      </div>
+                    </>
+                  )}
                 </div>
 
                 <div className="space-y-2">
-                  <button
-                    type="button"
-                    disabled={migrating || (!migrateModTag && pendingLegacyGrammarCount === 0)}
-                    onClick={handleMigrateGrammar}
-                    className="clip-chamfer-sm w-full bg-amber-400 hover:bg-amber-300 py-3 font-display text-xs font-black tracking-[0.14em] text-slate-950 disabled:opacity-45"
-                  >
-                    {migrating
-                      ? 'MIGRATING...'
-                      : migrateModTag
-                      ? `遷移指定模組：${migrateModTag}`
-                      : pendingLegacyGrammarCount > 0
-                      ? `自動遷移下一個未遷移模組（剩 ${pendingLegacyGrammarCount} 個）`
-                      : '✓ 全部舊文法模組已遷移完成'}
-                  </button>
+                  {migrateKind === 'grammar' ? (
+                    <>
+                      <button
+                        type="button"
+                        disabled={migrating || (!migrateModTag && pendingLegacyGrammarCount === 0)}
+                        onClick={handleMigrateGrammar}
+                        className="clip-chamfer-sm w-full bg-amber-400 hover:bg-amber-300 py-3 font-display text-xs font-black tracking-[0.14em] text-slate-950 disabled:opacity-45"
+                      >
+                        {migrating
+                          ? 'MIGRATING...'
+                          : migrateModTag
+                          ? `遷移指定文法：${migrateModTag}`
+                          : pendingLegacyGrammarCount > 0
+                          ? `自動遷移下一個文法模組（剩 ${pendingLegacyGrammarCount} 個）`
+                          : '✓ 全部舊文法模組已遷移完成'}
+                      </button>
 
-                  <button
-                    type="button"
-                    disabled={dedupingGate}
-                    onClick={handleDedupeGateReports}
-                    className="w-full border border-rose-400/40 bg-rose-500/10 hover:bg-rose-500/20 py-2 font-tech text-[11px] font-bold text-rose-200 disabled:opacity-40 transition"
-                  >
-                    {dedupingGate ? 'CLEANING DUPLICATES...' : '一鍵清理 Gate_Reports 重複遷移紀錄'}
-                  </button>
+                      <button
+                        type="button"
+                        disabled={dedupingGate}
+                        onClick={handleDedupeGateReports}
+                        className="w-full border border-rose-400/40 bg-rose-500/10 hover:bg-rose-500/20 py-2 font-tech text-[11px] font-bold text-rose-200 disabled:opacity-40 transition"
+                      >
+                        {dedupingGate ? 'CLEANING DUPLICATES...' : '一鍵清理 Gate_Reports 重複遷移紀錄'}
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={migratingListen || (!migrateListenTag && pendingLegacyListeningCount === 0)}
+                      onClick={handleMigrateListening}
+                      className="clip-chamfer-sm w-full bg-cyan-400 hover:bg-cyan-300 py-3 font-display text-xs font-black tracking-[0.14em] text-slate-950 disabled:opacity-45"
+                    >
+                      {migratingListen
+                        ? 'MIGRATING + SYNTHESIZING R2 MP3...'
+                        : migrateListenTag
+                        ? `遷移指定聆聽：${migrateListenTag}`
+                        : pendingLegacyListeningCount > 0
+                        ? `升級下一個舊聆聽模組（剩 ${pendingLegacyListeningCount} 個）`
+                        : '✓ 全部舊聆聽模組已升級至 Lounge_Orders'}
+                    </button>
+                  )}
                 </div>
               </div>
 
-              {/* 🎙️ 全寬：聆聽題庫 ElevenLabs R2 音檔體檢 ＋ 一鍵批量補生 */}
+              {/* 🎙️ 全寬：聆聽音檔體檢（正式題庫 Content_DB ＋ 3.0 訪客試玩 Demo 30 段 R2 實查！） */}
               <div className="lg:col-span-3 brushed-steel border-t-4 border-emerald-400 p-4 space-y-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <div className="font-tech text-[10px] tracking-[0.22em] text-emerald-300 font-bold flex items-center gap-1.5">
-                      <Volume2 className="w-3.5 h-3.5" /> ELEVENLABS AUDIO AUDITOR // 聆聽音檔體檢與一鍵補生
+                      <Volume2 className="w-3.5 h-3.5" /> ELEVENLABS AUDIO AUDITOR // 正式題庫 ＋ 3.0 DEMO 實時檢測與補生
                     </div>
-                    <h2 className="text-sm sm:text-base font-black text-white mt-0.5">
-                      一鍵掃描 <code className="text-amber-300">Lounge_Orders</code>・<code className="text-cyan-300">Listening_Pool</code>・<code className="text-rose-300">Weekly_Cases</code> 缺失音檔並直傳 R2
-                    </h2>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      disabled={auditingAudio}
-                      onClick={handleAuditListeningAudio}
-                      className="inline-flex items-center gap-1.5 border border-emerald-400 bg-emerald-500/15 hover:bg-emerald-500/25 px-3.5 py-2 font-tech text-xs font-black text-emerald-200 disabled:opacity-45 transition"
-                    >
-                      <Search className="w-3.5 h-3.5" />
-                      {auditingAudio ? '掃描全庫中...' : '立即掃描缺失音檔'}
-                    </button>
-
-                    {audioAudit && audioAudit.totalMissing + audioAudit.totalDriveOnly > 0 && (
+                    <div className="flex flex-wrap gap-1.5 mt-2">
                       <button
                         type="button"
-                        disabled={backfillingAudio}
-                        onClick={handleBackfillListeningAudio}
-                        className="clip-chamfer-sm inline-flex items-center gap-1.5 bg-amber-400 hover:bg-amber-300 px-4 py-2 font-display text-xs font-black text-slate-950 disabled:opacity-45 transition"
+                        onClick={() => setAudioAuditMode('pool')}
+                        className={`px-3 py-1.5 border font-tech text-[11px] font-black transition ${
+                          audioAuditMode === 'pool'
+                            ? 'border-emerald-400 bg-emerald-400 text-slate-950'
+                            : 'border-white/15 bg-black/50 text-slate-300 hover:border-emerald-400/50'
+                        }`}
                       >
-                        <Volume2 className="w-3.5 h-3.5" />
-                        {backfillingAudio
-                          ? '正在合成並上傳 R2...'
-                          : `一鍵補生 ElevenLabs R2 音檔（每批 5 題）`}
+                        📚 正式題庫分頁（Lounge / Listening / Cases）
                       </button>
-                    )}
+                      <button
+                        type="button"
+                        onClick={() => setAudioAuditMode('demo')}
+                        className={`px-3 py-1.5 border font-tech text-[11px] font-black transition ${
+                          audioAuditMode === 'demo'
+                            ? 'border-amber-400 bg-amber-400 text-slate-950'
+                            : 'border-white/15 bg-black/50 text-slate-300 hover:border-amber-400/50'
+                        }`}
+                      >
+                        🎙️ 3.0 訪客試玩 Demo 音檔實查（30 段 R2 HEAD）
+                      </button>
+                    </div>
                   </div>
+
+                  {audioAuditMode === 'pool' ? (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={auditingAudio}
+                        onClick={handleAuditListeningAudio}
+                        className="inline-flex items-center gap-1.5 border border-emerald-400 bg-emerald-500/15 hover:bg-emerald-500/25 px-3.5 py-2 font-tech text-xs font-black text-emerald-200 disabled:opacity-45 transition"
+                      >
+                        <Search className="w-3.5 h-3.5" />
+                        {auditingAudio ? '掃描全庫中...' : '立即掃描正式題庫音檔'}
+                      </button>
+
+                      {audioAudit && audioAudit.totalMissing + audioAudit.totalDriveOnly > 0 && (
+                        <button
+                          type="button"
+                          disabled={backfillingAudio}
+                          onClick={handleBackfillListeningAudio}
+                          className="clip-chamfer-sm inline-flex items-center gap-1.5 bg-amber-400 hover:bg-amber-300 px-4 py-2 font-display text-xs font-black text-slate-950 disabled:opacity-45 transition"
+                        >
+                          <Volume2 className="w-3.5 h-3.5" />
+                          {backfillingAudio
+                            ? '正在合成並上傳 R2...'
+                            : `一鍵補生題庫 ElevenLabs R2（每批 5 題）`}
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={auditingDemoAudio}
+                        onClick={handleAuditDemoAudio}
+                        className="inline-flex items-center gap-1.5 border border-amber-400 bg-amber-500/15 hover:bg-amber-500/25 px-3.5 py-2 font-tech text-xs font-black text-amber-200 disabled:opacity-45 transition"
+                      >
+                        <Search className="w-3.5 h-3.5" />
+                        {auditingDemoAudio ? '實時檢查 R2 中...' : '實時檢查 30 段 Demo R2 音檔'}
+                      </button>
+
+                      {demoAudioAudit && demoAudioAudit.totalMissing > 0 && (
+                        <button
+                          type="button"
+                          disabled={generatingDemoAudio}
+                          onClick={handleGenerateDemoAudio}
+                          className="clip-chamfer-sm inline-flex items-center gap-1.5 bg-amber-400 hover:bg-amber-300 px-4 py-2 font-display text-xs font-black text-slate-950 disabled:opacity-45 transition"
+                        >
+                          <Volume2 className="w-3.5 h-3.5" />
+                          {generatingDemoAudio
+                            ? '正在生成 Demo 音檔上傳 R2...'
+                            : `一鍵補生缺失 Demo 音檔（${demoAudioScope} · 每批 5 段）`}
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
 
-                {!audioAudit ? (
+                {audioAuditMode === 'pool' ? (
+                  !audioAudit ? (
+                    <div className="bg-black/45 border border-white/10 px-4 py-3 text-xs text-slate-300">
+                      按右上角「<strong className="text-emerald-300">立即掃描正式題庫音檔</strong>」，即時列出 <code className="text-amber-300">Lounge_Orders</code>、<code className="text-cyan-300">Listening_Pool</code>、<code className="text-rose-300">Weekly_Cases</code> 入面所有缺 ElevenLabs R2 音檔（或仍用舊 Google Drive 連結）嘅題目並一鍵補生。
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                        {audioAudit.summary.map((s) => {
+                          const need = s.missing + s.driveOnly;
+                          const active = audioSheetFilter === s.sheetName;
+                          return (
+                            <button
+                              key={s.sheetName}
+                              type="button"
+                              onClick={() => setAudioSheetFilter(active ? 'ALL' : s.sheetName)}
+                              className={`p-3 border text-left transition ${
+                                active
+                                  ? 'border-cyan-400 bg-cyan-500/15'
+                                  : need > 0
+                                  ? 'border-amber-400/50 bg-amber-950/20 hover:border-amber-300'
+                                  : 'border-emerald-500/40 bg-emerald-950/20'
+                              }`}
+                            >
+                              <div className="font-tech text-[10px] text-slate-300 font-bold truncate">
+                                {s.displayName}
+                              </div>
+                              <div className="flex items-baseline justify-between mt-1.5">
+                                <span className="font-display text-lg font-black text-white">
+                                  {s.r2Ok} / {s.total}
+                                </span>
+                                <span
+                                  className={`font-tech text-[10px] font-black px-1.5 py-0.5 ${
+                                    need > 0
+                                      ? 'bg-rose-500/20 text-rose-300 border border-rose-500/40'
+                                      : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                                  }`}
+                                >
+                                  {need > 0 ? `缺 ${need} 筆` : '100% R2 ✓'}
+                                </span>
+                              </div>
+                              {s.driveOnly > 0 && (
+                                <div className="font-tech text-[9px] text-amber-300 mt-0.5">
+                                  含 {s.driveOnly} 筆舊 Drive 連結待升級 R2
+                                </div>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {audioAudit.missingItems.filter((it) => audioSheetFilter === 'ALL' || it.sheetName === audioSheetFilter).length === 0 ? (
+                        <div className="bg-emerald-950/25 border border-emerald-500/40 px-4 py-3 text-xs text-emerald-200 font-bold flex items-center gap-2">
+                          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                          {audioSheetFilter === 'ALL'
+                            ? '全庫所有聆聽題目均已擁有正式 ElevenLabs R2 音檔！'
+                            : `${audioSheetFilter} 內所有題目均已備齊 R2 音檔！`}
+                        </div>
+                      ) : (
+                        <div className="bg-black/55 border border-white/10 max-h-60 overflow-y-auto divide-y divide-white/10">
+                          {audioAudit.missingItems
+                            .filter((it) => audioSheetFilter === 'ALL' || it.sheetName === audioSheetFilter)
+                            .map((it) => (
+                              <div
+                                key={`${it.sheetName}_${it.rowIndex}_${it.id}`}
+                                className="px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs"
+                              >
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <span className="font-tech text-[10px] px-1.5 py-0.5 bg-slate-800 border border-white/15 text-cyan-300 shrink-0">
+                                    {it.sheetName} #{it.rowIndex}
+                                  </span>
+                                  <span className="font-tech font-bold text-white shrink-0">{it.id}</span>
+                                  {it.level && (
+                                    <span className="font-tech text-[10px] text-amber-300 shrink-0">{it.level}</span>
+                                  )}
+                                  <span className="text-slate-300 truncate">{it.label || it.module}</span>
+                                </div>
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                  <span className="font-tech text-[9px] text-slate-400 max-w-[140px] truncate">
+                                    {it.module}
+                                  </span>
+                                  <span
+                                    className={`font-tech text-[9px] font-black px-1.5 py-0.5 border ${
+                                      it.status === 'DRIVE_ONLY'
+                                        ? 'border-amber-400/50 bg-amber-500/15 text-amber-200'
+                                        : 'border-rose-500/50 bg-rose-500/20 text-rose-200'
+                                    }`}
+                                  >
+                                    {it.status === 'DRIVE_ONLY' ? '舊 Drive 連結' : '缺 ElevenLabs 音檔'}
+                                  </span>
+                                </div>
+                              </div>
+                            ))}
+                        </div>
+                      )}
+                    </div>
+                  )
+                ) : !demoAudioAudit ? (
                   <div className="bg-black/45 border border-white/10 px-4 py-3 text-xs text-slate-300">
-                    按右上角「<strong className="text-emerald-300">立即掃描缺失音檔</strong>」，即時列出所有尚未生成 ElevenLabs R2 MP3（或仍用舊 Google Drive 連結）嘅聆聽題目，並可直接在這裡分批一鍵補齊，無需逐行開 Google Sheet 檢查。
+                    按右上角「<strong className="text-amber-300">實時檢查 30 段 Demo R2 音檔</strong>」，系統會向 Cloudflare R2 直接發送 HEAD 實查全部 <strong>SP / JS / HS</strong> 訪客試玩音檔（12 段無線電生字 ＋ 15 段深夜調配室 ＋ 3 段重案組口供），一眼睇清邊幾段已上 R2 (200) 定未生成 (404)，再按一鍵補齊！
                   </div>
                 ) : (
                   <div className="space-y-3">
-                    {/* 各分頁音檔覆蓋率卡片 */}
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                      {audioAudit.summary.map((s) => {
-                        const need = s.missing + s.driveOnly;
-                        const active = audioSheetFilter === s.sheetName;
+                      {demoAudioAudit.byLevel.map((lv) => {
+                        const active = demoAudioScope === lv.level;
                         return (
                           <button
-                            key={s.sheetName}
+                            key={lv.level}
                             type="button"
-                            onClick={() => setAudioSheetFilter(active ? 'ALL' : s.sheetName)}
+                            onClick={() => setDemoAudioScope(active ? 'ALL' : lv.level)}
                             className={`p-3 border text-left transition ${
                               active
-                                ? 'border-cyan-400 bg-cyan-500/15'
-                                : need > 0
-                                ? 'border-amber-400/50 bg-amber-950/20 hover:border-amber-300'
+                                ? 'border-amber-400 bg-amber-500/15'
+                                : lv.missing > 0
+                                ? 'border-rose-400/40 bg-rose-950/15 hover:border-amber-300'
                                 : 'border-emerald-500/40 bg-emerald-950/20'
                             }`}
                           >
-                            <div className="font-tech text-[10px] text-slate-300 font-bold truncate">
-                              {s.displayName}
+                            <div className="font-tech text-[10px] text-slate-300 font-bold">
+                              {lv.level === 'SP' ? '高小 SP 試玩音檔' : lv.level === 'JS' ? '初中 JS 試玩音檔' : '高中 HS 試玩音檔'}
                             </div>
                             <div className="flex items-baseline justify-between mt-1.5">
                               <span className="font-display text-lg font-black text-white">
-                                {s.r2Ok} / {s.total}
+                                {lv.exists} / {lv.total}
                               </span>
                               <span
                                 className={`font-tech text-[10px] font-black px-1.5 py-0.5 ${
-                                  need > 0
+                                  lv.missing > 0
                                     ? 'bg-rose-500/20 text-rose-300 border border-rose-500/40'
                                     : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
                                 }`}
                               >
-                                {need > 0 ? `缺 ${need} 筆` : '100% R2 ✓'}
+                                {lv.missing > 0 ? `未生成 ${lv.missing} 段` : '100% R2 ✓'}
                               </span>
                             </div>
-                            {s.driveOnly > 0 && (
-                              <div className="font-tech text-[9px] text-amber-300 mt-0.5">
-                                含 {s.driveOnly} 筆舊 Drive 連結待升級 R2
-                              </div>
-                            )}
                           </button>
                         );
                       })}
                     </div>
 
-                    {/* 缺失項目明細表 */}
-                    {audioAudit.missingItems.filter((it) => audioSheetFilter === 'ALL' || it.sheetName === audioSheetFilter).length === 0 ? (
-                      <div className="bg-emerald-950/25 border border-emerald-500/40 px-4 py-3 text-xs text-emerald-200 font-bold flex items-center gap-2">
-                        <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                        {audioSheetFilter === 'ALL'
-                          ? '全庫所有聆聽題目均已擁有正式 ElevenLabs R2 音檔！'
-                          : `${audioSheetFilter} 內所有題目均已備齊 R2 音檔！`}
-                      </div>
-                    ) : (
-                      <div className="bg-black/55 border border-white/10 max-h-60 overflow-y-auto divide-y divide-white/10">
-                        {audioAudit.missingItems
-                          .filter((it) => audioSheetFilter === 'ALL' || it.sheetName === audioSheetFilter)
-                          .map((it) => (
-                            <div
-                              key={`${it.sheetName}_${it.rowIndex}_${it.id}`}
-                              className="px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs"
-                            >
-                              <div className="flex items-center gap-2 min-w-0">
-                                <span className="font-tech text-[10px] px-1.5 py-0.5 bg-slate-800 border border-white/15 text-cyan-300 shrink-0">
-                                  {it.sheetName} #{it.rowIndex}
-                                </span>
-                                <span className="font-tech font-bold text-white shrink-0">{it.id}</span>
-                                {it.level && (
-                                  <span className="font-tech text-[10px] text-amber-300 shrink-0">{it.level}</span>
-                                )}
-                                <span className="text-slate-300 truncate">{it.label || it.module}</span>
-                              </div>
-                              <div className="flex items-center gap-1.5 shrink-0">
-                                <span className="font-tech text-[9px] text-slate-400 max-w-[140px] truncate">
-                                  {it.module}
-                                </span>
-                                <span
-                                  className={`font-tech text-[9px] font-black px-1.5 py-0.5 border ${
-                                    it.status === 'DRIVE_ONLY'
-                                      ? 'border-amber-400/50 bg-amber-500/15 text-amber-200'
-                                      : 'border-rose-500/50 bg-rose-500/20 text-rose-200'
-                                  }`}
-                                >
-                                  {it.status === 'DRIVE_ONLY' ? '舊 Drive 連結' : '缺 ElevenLabs 音檔'}
-                                </span>
-                              </div>
+                    <div className="bg-black/55 border border-white/10 max-h-64 overflow-y-auto divide-y divide-white/10">
+                      {demoAudioAudit.items
+                        .filter((it) => demoAudioScope === 'ALL' || it.level === demoAudioScope)
+                        .map((it) => (
+                          <div
+                            key={it.key}
+                            className="px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs"
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span className="font-tech text-[10px] px-1.5 py-0.5 bg-slate-800 border border-white/15 text-amber-300 shrink-0">
+                                {it.level} · {it.category}
+                              </span>
+                              <span className="font-bold text-white truncate">{it.label}</span>
                             </div>
-                          ))}
-                      </div>
-                    )}
+                            <div className="flex items-center gap-2 shrink-0">
+                              <span className="font-tech text-[9px] text-slate-400 hidden sm:inline">
+                                {it.key.replace('Questions/Audio/', '')}
+                              </span>
+                              <span
+                                className={`font-tech text-[9px] font-black px-1.5 py-0.5 border ${
+                                  it.exists
+                                    ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-300'
+                                    : 'border-rose-500/50 bg-rose-500/20 text-rose-200'
+                                }`}
+                              >
+                                {it.exists ? '✅ R2 已有 (200)' : `❌ 未生成 (${it.httpCode})`}
+                              </span>
+                            </div>
+                          </div>
+                        ))}
+                    </div>
                   </div>
                 )}
               </div>

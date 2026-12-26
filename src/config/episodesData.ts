@@ -300,6 +300,7 @@ const PACK_SP: FullModePack = {
         customerNameEn: 'Lyra Vance',
         portraitUrl: NAVIGATORS.lyra.img,
         orderTag: '改口小考驗',
+        audioUrl: `${R2_BASE}/Questions/Audio/DEMO3_SP_LNG_01.mp3`,
         dialogue: [
           { role: 'Female', text_en: 'Hi! May I have a Cyan Mint drink to keep me calm and warm? Wait—actually, make it Berry Spark instead, hot for Deck 2!', text_zh: '嗨！我要一杯青荷冷萃加舒緩暖心——等等，換成莓果氣泡好啲，要熱飲送到二號甲板！' },
         ],
@@ -318,6 +319,7 @@ const PACK_SP: FullModePack = {
         customerNameEn: 'Kael Mercer',
         portraitUrl: NAVIGATORS.kael.img,
         orderTag: '情緒聽力',
+        audioUrl: `${R2_BASE}/Questions/Audio/DEMO3_SP_LNG_02.mp3`,
         dialogue: [
           { role: 'Male', text_en: 'I stayed up late fixing the radar and I feel super sleepy! Give me Amber Espresso that helps me stay alert and focused, with extra ice at Bay 5!', text_zh: '我尋晚修雷達修到好夜好眼瞓！俾杯琥珀濃焙幫我提神專注，要加冰送去五號艙！' },
         ],
@@ -339,6 +341,7 @@ const PACK_SP: FullModePack = {
         portraitUrl: `${R2_BASE}/Enemies/boss_listening_01.png`,
         isBossVip: true,
         orderTag: 'BOSS TRIAL 1 // 改口陷阱',
+        audioUrl: `${R2_BASE}/Questions/Audio/DEMO3_SP_LNG_03.mp3`,
         dialogue: [
           { role: 'Male', text_en: 'Pour me Amber Espresso... no, switch to Cyan Mint! Add Shield Tonic, zero sugar and urgent!', text_zh: '斟杯琥珀濃焙……唔，改做青荷冷萃！加護盾修復，無糖急件！' },
         ],
@@ -358,6 +361,7 @@ const PACK_SP: FullModePack = {
         portraitUrl: `${R2_BASE}/Enemies/boss_listening_01.png`,
         isBossVip: true,
         orderTag: 'BOSS TRIAL 2 // 語氣推理',
+        audioUrl: `${R2_BASE}/Questions/Audio/DEMO3_SP_LNG_04.mp3`,
         dialogue: [
           { role: 'Female', text_en: 'My armor is freezing cold after flying in space! Mix me Berry Spark to make me calm and warm, piping hot at Deck 2!', text_zh: '喺太空飛完我副裝甲凍到震！調杯莓果氣泡令我暖心舒緩，要熱飲二號甲板！' },
         ],
@@ -377,6 +381,7 @@ const PACK_SP: FullModePack = {
         portraitUrl: `${R2_BASE}/Enemies/boss_listening_01.png`,
         isBossVip: true,
         orderTag: 'BOSS TRIAL 3 // 終極長單',
+        audioUrl: `${R2_BASE}/Questions/Audio/DEMO3_SP_LNG_05.mp3`,
         dialogue: [
           { role: 'Male', text_en: 'Final test! Not hot—give me Extra Ice for Bay 5! Base is Amber Espresso, and I must stay Alert and Focused all night!', text_zh: '終極考驗！唔要熱飲——我要加冰送去五號艙！基底係琥珀濃焙，我要通宵保持提神專注！' },
         ],
@@ -397,6 +402,7 @@ const PACK_SP: FullModePack = {
     levelGroup: 'SP',
     titleZh: '重案 01：失蹤的星港能量電池',
     titleEn: 'THE MISSING STARPORT BATTERY',
+    testimonyAudioUrl: `${R2_BASE}/Questions/Audio/DEMO3_SP_CASE_01.mp3`,
     briefingZh: '高小重案組出動！陽光星港的備用電池不見了，先在現場點擊搜出 3 件英文生字證物，再修復黑盒紀錄，最後於審訊室拍案【⚡ OBJECTION!】抓出小偷！',
     sceneImageUrl: `${R2_BASE}/Characters/banner/gacha_banner_1.jpg`,
     suspectNameZh: '可疑機械人・雜訊號',
@@ -711,6 +717,7 @@ const PACK_JS: FullModePack = {
         customerNameEn: 'Kael Mercer',
         portraitUrl: NAVIGATORS.kael.img,
         orderTag: '改口陷阱 SELF-CORRECTION',
+        audioUrl: `${R2_BASE}/Questions/Audio/DEMO3_JS_LNG_01.mp3`,
         dialogue: [
           { role: 'Female', text_en: 'Confirming your order: Berry Spark with Calm & Warm, hot for Deck 2?', text_zh: '確認你的訂單：莓果氣泡配舒緩暖心，熱飲送到二號甲板？' },
           { role: 'Male', text_en: 'Wait—we just got a firewall warning! Actually, switch to Cyan Mint with Shield Tonic, and send it Extra Ice to Bay 5!', text_zh: '等等——剛收到防火牆警告！其實改做青荷冷萃配護盾修復，加冰送去五號艙！' },
@@ -730,6 +737,7 @@ const PACK_JS: FullModePack = {
         customerNameEn: 'Lyra Vance',
         portraitUrl: NAVIGATORS.lyra.img,
         orderTag: '語氣判讀 TONE',
+        audioUrl: `${R2_BASE}/Questions/Audio/DEMO3_JS_LNG_02.mp3`,
         dialogue: [
           { role: 'Male', text_en: 'Want something super sweet to celebrate that five-minute autopilot patch?', text_zh: '想唔想要杯超甜飲品慶祝嗰個五分鐘自動駕駛補丁？' },
           { role: 'Female', text_en: 'Five minutes? I would not celebrate too soon! Pour me Amber Espresso—I need Alert & Focus, zero sugar and urgent!', text_zh: '五分鐘？我唔會太早慶祝囉！斟杯琥珀濃焙——我要提神專注，無糖急件！' },
@@ -752,6 +760,7 @@ const PACK_JS: FullModePack = {
         portraitUrl: `${R2_BASE}/Enemies/boss_listening_02.png`,
         isBossVip: true,
         orderTag: 'BOSS TRIAL 1 // 連環改口',
+        audioUrl: `${R2_BASE}/Questions/Audio/DEMO3_JS_LNG_03.mp3`,
         dialogue: [
           { role: 'Male', text_en: 'Start with Cyan Mint... no, cancel that—Berry Spark! And don’t make it iced, serve it Hot for Deck 2 with Calm & Warm.', text_zh: '先來青荷冷萃……唔，取消——換成莓果氣泡！仲有唔要冰，熱飲送二號甲板，配舒緩暖心。' },
         ],
@@ -771,6 +780,7 @@ const PACK_JS: FullModePack = {
         portraitUrl: `${R2_BASE}/Enemies/boss_listening_02.png`,
         isBossVip: true,
         orderTag: 'BOSS TRIAL 2 // 反諷語氣',
+        audioUrl: `${R2_BASE}/Questions/Audio/DEMO3_JS_LNG_04.mp3`,
         dialogue: [
           { role: 'Female', text_en: 'Oh sure, give me sweet Calm & Warm... if you want me to fall asleep while hacking a firewall! I obviously need Amber Espresso, Alert & Focus, Zero Sugar!', text_zh: '係呀，俾杯甜到漏嘅舒緩暖心我啦……如果你想我駭防火牆駭到瞓著！我梗係要琥珀濃焙、提神專注、無糖啦！' },
         ],
@@ -790,6 +800,7 @@ const PACK_JS: FullModePack = {
         portraitUrl: `${R2_BASE}/Enemies/boss_listening_02.png`,
         isBossVip: true,
         orderTag: 'BOSS TRIAL 3 // 複合急單',
+        audioUrl: `${R2_BASE}/Questions/Audio/DEMO3_JS_LNG_05.mp3`,
         dialogue: [
           { role: 'Male', text_en: 'Final order: my hull took a hit at Bay 5, so I need Shield Tonic mixed into Cyan Mint, served Extra Ice!', text_zh: '最後一單：我隻船喺五號艙中彈，所以我需要護盾修復混入青荷冷萃，要加冰！' },
         ],
@@ -810,6 +821,7 @@ const PACK_JS: FullModePack = {
     levelGroup: 'JS',
     titleZh: '重案 02：星港撤離日誌竄改事件',
     titleEn: 'THE TAMPERED EVACUATION LOG',
+    testimonyAudioUrl: `${R2_BASE}/Questions/Audio/DEMO3_JS_CASE_01.mp3`,
     briefingZh: '初中每週大案！星港撤離時有人暗中切斷天線，請先於案發現場點擊搜集 3 件英文證物，修復黑盒報告，最後於審訊室拍案【⚡ OBJECTION!】揭穿真兇！',
     sceneImageUrl: `${R2_BASE}/Characters/banner/gacha_banner_1.jpg`,
     suspectNameZh: '失控技師・暗影號',
@@ -1124,6 +1136,7 @@ const PACK_HS: FullModePack = {
         customerNameEn: 'Lyra Vance',
         portraitUrl: NAVIGATORS.lyra.img,
         orderTag: '反諷弦外之音 SARCASM',
+        audioUrl: `${R2_BASE}/Questions/Audio/DEMO3_HS_LNG_01.mp3`,
         dialogue: [
           { role: 'Male', text_en: 'Heard the CEO signed a voluntary ethics pledge! Should I order you sweet Berry Spark to celebrate?', text_zh: '聽講總裁簽咗自願倫理承諾書！幫你點杯甜莓果氣泡慶祝好唔好？' },
           { role: 'Female', text_en: 'Oh, how reassuring—right after they lobbied against audits for three years! Skip the sweetness; make it Amber Espresso, Alert & Focus, zero sugar and urgent.', text_zh: '噢，真係令人安心呀——喺佢哋連續三年遊說反對審查之後！唔要甜嘢，給我琥珀濃焙、提神專注、無糖急件。' },
@@ -1143,6 +1156,7 @@ const PACK_HS: FullModePack = {
         customerNameEn: 'Kael Mercer',
         portraitUrl: NAVIGATORS.kael.img,
         orderTag: '立場轉折 DISSENT',
+        audioUrl: `${R2_BASE}/Questions/Audio/DEMO3_HS_LNG_02.mp3`,
         dialogue: [
           { role: 'Female', text_en: 'Initial reports said you wanted Hot Deck 2 Berry Spark?', text_zh: '最初紀錄話你想飲二號甲板熱莓果氣泡？' },
           { role: 'Male', text_en: 'That report was premature—three scientists dissented, forcing a six-month halt! Bring Cyan Mint with Shield Tonic, Extra Ice to Bay 5 while we fortify the servers.', text_zh: '該報道言之過早——三名科學家提出異議令項目暫緩六個月！送杯青荷冷萃配護盾修復，加冰到五號艙，我哋要加固伺服器。' },
@@ -1165,6 +1179,7 @@ const PACK_HS: FullModePack = {
         portraitUrl: `${R2_BASE}/Enemies/boss_listening_02.png`,
         isBossVip: true,
         orderTag: 'DSE BOSS 1 // 否定修正',
+        audioUrl: `${R2_BASE}/Questions/Audio/DEMO3_HS_LNG_03.mp3`,
         dialogue: [
           { role: 'Male', text_en: 'Contrary to rumor, I never touch Amber Espresso. Prepare Cyan Mint infused with Shield Tonic, zero sugar and urgent.', text_zh: '同傳聞相反，我從不碰琥珀濃焙。準備青荷冷萃配護盾修復，無糖急件。' },
         ],
@@ -1184,6 +1199,7 @@ const PACK_HS: FullModePack = {
         portraitUrl: `${R2_BASE}/Enemies/boss_listening_02.png`,
         isBossVip: true,
         orderTag: 'DSE BOSS 2 // 隱晦暗示',
+        audioUrl: `${R2_BASE}/Questions/Audio/DEMO3_HS_LNG_04.mp3`,
         dialogue: [
           { role: 'Female', text_en: 'After six hours of hostile cross-examination, my nerves are frayed and the hall is freezing. Something soothing with berries, served piping hot on Deck 2.', text_zh: '經歷六小時敵對盤問後我神經繃緊兼凍僵了。來杯莓果舒緩熱飲送到二號甲板。' },
         ],
@@ -1203,6 +1219,7 @@ const PACK_HS: FullModePack = {
         portraitUrl: `${R2_BASE}/Enemies/boss_listening_02.png`,
         isBossVip: true,
         orderTag: 'DSE BOSS 3 // 複合陷阱',
+        audioUrl: `${R2_BASE}/Questions/Audio/DEMO3_HS_LNG_05.mp3`,
         dialogue: [
           { role: 'Male', text_en: 'Deliver it to Bay 5 with Extra Ice—not Deck 2. I cannot afford drowsiness before midnight, so brew Amber Espresso with Alert & Focus!', text_zh: '送去五號艙加冰——唔係二號甲板。午夜前絕不能打瞌睡，煮杯琥珀濃焙配提神專注！' },
         ],
@@ -1223,6 +1240,7 @@ const PACK_HS: FullModePack = {
     levelGroup: 'HS',
     titleZh: 'DSE 重案 03：伊卡洛斯聽證會偽證案',
     titleEn: 'THE ICARUS PERJURY INQUIRY',
+    testimonyAudioUrl: `${R2_BASE}/Questions/Audio/DEMO3_HS_CASE_01.mp3`,
     briefingZh: '高中 DSE 重案組！伊卡洛斯高層在聽證會上矢口否認隱瞞測試失敗。先搜集 3 件學術級證物、修復外洩備忘錄，再於審訊室拍案【⚡ OBJECTION!】當場揭穿偽證！',
     sceneImageUrl: `${R2_BASE}/Characters/banner/gacha_banner_1.jpg`,
     suspectNameZh: '伊卡洛斯首席代表・黑曜',
