@@ -55,11 +55,20 @@ class TacticalErrorBoundary extends Component<
 }
 
 export const App: React.FC = () => {
-  const { view, activeLaunch, toast, clearToast, silentCommuteMode } = useGameStore();
+  const { view, activeLaunch, toast, clearToast, silentCommuteMode, setView } = useGameStore();
 
   useEffect(() => {
     audioEngine.setSilentCommuteMode(silentCommuteMode);
   }, [silentCommuteMode]);
+
+  // 支援從 User_DB 選單直達導師中央管理台（#admin=... 或 ?admin=1），免經學生登入頁！
+  useEffect(() => {
+    const hash = window.location.hash || '';
+    const search = window.location.search || '';
+    if (hash.startsWith('#admin') || search.includes('admin=1')) {
+      setView('admin');
+    }
+  }, [setView]);
 
   const renderScreen = () => {
     switch (view) {

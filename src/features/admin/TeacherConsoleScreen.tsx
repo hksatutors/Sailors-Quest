@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
   AlertTriangle,
@@ -179,6 +179,7 @@ export const TeacherConsoleScreen: React.FC = () => {
   const [isDemo, setIsDemo] = useState(false);
   const [unlocked, setUnlocked] = useState(false);
   const [authLoading, setAuthLoading] = useState(false);
+  const autoAuthAttemptedRef = useRef(false);
 
   const [activeTab, setActiveTab] = useState<ConsoleTab>('classes');
   const [overview, setOverview] = useState<AdminOverviewData | null>(null);
@@ -280,6 +281,10 @@ export const TeacherConsoleScreen: React.FC = () => {
     e.preventDefault();
     const cleaned = pinInput.trim();
     if (!cleaned) return;
+    await unlockWithPin(cleaned);
+  };
+
+  const unlockWithPin = async (cleaned: string) => {
     setAuthLoading(true);
     try {
       const res = await apiClient.adminVerifyPin(cleaned);
@@ -297,6 +302,23 @@ export const TeacherConsoleScreen: React.FC = () => {
       setAuthLoading(false);
     }
   };
+
+  // 若由 User_DB 選單以 #admin=<pin> 開啟，自動完成認證並即時清除網址列中的 hash！
+  useEffect(() => {
+    if (autoAuthAttemptedRef.current || unlocked) return;
+    const hash = window.location.hash || '';
+    const m = hash.match(/^#admin=(.+)$/);
+    if (!m) return;
+    autoAuthAttemptedRef.current = true;
+    const decodedPin = decodeURIComponent(m[1]).trim();
+    try {
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    } catch {}
+    if (decodedPin) {
+      setPinInput(decodedPin);
+      unlockWithPin(decodedPin);
+    }
+  }, [unlocked]);
 
   const enterDemoPreview = () => {
     setIsDemo(true);
