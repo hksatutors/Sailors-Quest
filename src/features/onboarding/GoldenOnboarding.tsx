@@ -21,7 +21,7 @@ import { audioEngine } from '../../audio/audioEngine';
 import { AmbientLightMotes } from '../../components/AmbientHudFx';
 import { CombatJuiceOverlay, type HitBurstEvent } from '../../components/CombatJuiceFx';
 import { AirlockShutterOverlay, CrystalTumblerSvg } from '../../components/GameProps';
-import { FACTION_META, NAVIGATORS } from '../../config/assets';
+import { FACTION_META, NAVIGATORS, R2_BASE } from '../../config/assets';
 import { useGameStore } from '../../stores/useGameStore';
 import type { LevelGroup } from '../../types/game';
 import { haptics } from '../../utils/haptics';
@@ -35,6 +35,7 @@ interface OnboardingPack {
     lineBefore: string;
     lineAfter: string;
     speechLine: string;
+    audioUrl: string;
     answer: string;
     options: Array<{ word: string; pos: string }>;
     taskPrompt: string;
@@ -53,6 +54,7 @@ interface OnboardingPack {
   };
   lounge: {
     spokenScript: string;
+    audioUrl: string;
     subtitleDisplay: string;
     requiredBase: 'cyan_mint' | 'amber_roast' | 'berry_spark';
     requiredSpec: 'iced' | 'hot';
@@ -80,6 +82,7 @@ const ONBOARDING_BY_LEVEL: Record<LevelGroup, OnboardingPack> = {
       lineBefore: 'Captain! Please ',
       lineAfter: ' our ship before the big storm arrives!',
       speechLine: 'Captain! Please blank our ship before the big storm arrives!',
+      audioUrl: `${R2_BASE}/Questions/Audio/DEMO3_OB_SP_RADIO.mp3`,
       answer: 'protect',
       options: [
         { word: 'protect', pos: 'v. 動詞' },
@@ -103,6 +106,7 @@ const ONBOARDING_BY_LEVEL: Record<LevelGroup, OnboardingPack> = {
     },
     lounge: {
       spokenScript: 'Hello! Give me Cryo Mint... oh wait! Change to Berry Spark, and make it iced please!',
+      audioUrl: `${R2_BASE}/Questions/Audio/DEMO3_OB_SP_LOUNGE.mp3`,
       subtitleDisplay: '「Hello! Give me Cryo Mint... oh wait! Change to Berry Spark, and make it iced please!」',
       requiredBase: 'berry_spark',
       requiredSpec: 'iced',
@@ -122,6 +126,7 @@ const ONBOARDING_BY_LEVEL: Record<LevelGroup, OnboardingPack> = {
       lineBefore: 'Captain! Storm approaching— ',
       lineAfter: ' the launch bay now!',
       speechLine: 'Captain! Storm approaching! Blank the launch bay now!',
+      audioUrl: `${R2_BASE}/Questions/Audio/DEMO3_OB_JS_RADIO.mp3`,
       answer: 'evacuate',
       options: [
         { word: 'evacuate', pos: 'v.' },
@@ -145,6 +150,7 @@ const ONBOARDING_BY_LEVEL: Record<LevelGroup, OnboardingPack> = {
     },
     lounge: {
       spokenScript: 'Give me Cryo Mint... actually wait, switch to Amber Espresso, and make it iced please!',
+      audioUrl: `${R2_BASE}/Questions/Audio/DEMO3_OB_JS_LOUNGE.mp3`,
       subtitleDisplay: '「Give me Cryo Mint... actually wait, switch to Amber Espresso, and make it iced please!」',
       requiredBase: 'amber_roast',
       requiredSpec: 'iced',
@@ -164,6 +170,7 @@ const ONBOARDING_BY_LEVEL: Record<LevelGroup, OnboardingPack> = {
       lineBefore: 'Strict audits were introduced to ',
       lineAfter: ' the risks of rogue algorithms.',
       speechLine: 'Strict audits were introduced to blank the risks of rogue algorithms.',
+      audioUrl: `${R2_BASE}/Questions/Audio/DEMO3_OB_HS_RADIO.mp3`,
       answer: 'mitigate',
       options: [
         { word: 'mitigate', pos: 'v.' },
@@ -188,6 +195,7 @@ const ONBOARDING_BY_LEVEL: Record<LevelGroup, OnboardingPack> = {
     lounge: {
       spokenScript:
         "Sure, bring me a hot Berry Spark—just kidding, I'm overheating! Make it an iced Amber Espresso instead.",
+      audioUrl: `${R2_BASE}/Questions/Audio/DEMO3_OB_HS_LOUNGE.mp3`,
       subtitleDisplay:
         "「Sure, bring me a hot Berry Spark—just kidding, I'm overheating! Make it an iced Amber Espresso instead.」",
       requiredBase: 'amber_roast',
@@ -333,10 +341,19 @@ export const GoldenOnboarding: React.FC = () => {
     }, 1050);
   };
 
+  const playRadioDemoAudio = () => {
+    haptics.tap();
+    audioEngine.playDirectUrl(pack.radio.audioUrl, effectiveLevel === 'SP' ? 0.94 : 1.0, undefined, () => {
+      audioEngine.playWebSpeech(pack.radio.speechLine, 0.94, 'Female');
+    });
+  };
+
   const playLoungeDemoAudio = () => {
     haptics.tap();
     setLoungeListened(true);
-    audioEngine.playWebSpeech(pack.lounge.spokenScript, effectiveLevel === 'SP' ? 0.9 : 0.96, 'Female');
+    audioEngine.playDirectUrl(pack.lounge.audioUrl, effectiveLevel === 'SP' ? 0.94 : 1.0, undefined, () => {
+      audioEngine.playWebSpeech(pack.lounge.spokenScript, effectiveLevel === 'SP' ? 0.9 : 0.96, 'Female');
+    });
   };
 
   const handleLoungeServe = () => {
@@ -603,7 +620,7 @@ export const GoldenOnboarding: React.FC = () => {
                       </span>
                       <button
                         type="button"
-                        onClick={() => audioEngine.playWebSpeech(pack.radio.speechLine, 0.94, 'Female')}
+                        onClick={playRadioDemoAudio}
                         className="text-cyan-300 hover:text-white p-1"
                         aria-label="Play radio line"
                       >

@@ -83,10 +83,18 @@ export const WeeklyBountyScreen: React.FC = () => {
 
   const hasFaction = (key: 'URC' | 'Guild' | 'Prometheus') => inventory.some((o) => o.factionKey === key);
 
-  const handleInspectHotspot = (hid: string, word: string) => {
+  const playHotspotWord = (word: string, audioUrl?: string) => {
+    if (audioUrl) {
+      audioEngine.playDirectUrl(audioUrl, 0.96, undefined, () => audioEngine.playWebSpeech(word, 0.94));
+    } else {
+      audioEngine.playWebSpeech(word, 0.94);
+    }
+  };
+
+  const handleInspectHotspot = (hid: string, word: string, audioUrl?: string) => {
     haptics.stamp();
     audioEngine.playSfx('click');
-    audioEngine.playWebSpeech(word, 0.94);
+    playHotspotWord(word, audioUrl);
     setActiveClueId(hid);
     if (!foundHotspotIds.includes(hid)) {
       setFoundHotspotIds((prev) => [...prev, hid]);
@@ -467,7 +475,7 @@ export const WeeklyBountyScreen: React.FC = () => {
                       <button
                         key={hs.id}
                         type="button"
-                        onClick={() => handleInspectHotspot(hs.id, hs.vocabWord)}
+                        onClick={() => handleInspectHotspot(hs.id, hs.vocabWord, hs.audioUrl)}
                         style={{ left: `${hs.x}%`, top: `${hs.y}%` }}
                         className="absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center group"
                       >
@@ -513,7 +521,7 @@ export const WeeklyBountyScreen: React.FC = () => {
                       </div>
                       <button
                         type="button"
-                        onClick={() => audioEngine.playWebSpeech(activeClueObj.vocabWord, 0.92)}
+                        onClick={() => playHotspotWord(activeClueObj.vocabWord, activeClueObj.audioUrl)}
                         className="w-9 h-9 border border-cyan-400/40 bg-cyan-400/10 text-cyan-300 flex items-center justify-center shrink-0"
                       >
                         <Volume2 className="w-4 h-4" />

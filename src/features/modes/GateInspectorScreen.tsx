@@ -20,11 +20,23 @@ import {
 import { AirlockShutterOverlay, TacticalRubberStamp } from '../../components/GameProps';
 import { RollingNumber } from '../../components/RollingNumber';
 import { ModeTutorialOverlay } from '../../components/ModeTutorialOverlay';
+import {
+  OperatorSkillCutIn,
+  SquadSkillBar,
+  type SkillCutInState,
+} from '../../components/SquadSkillBar';
 import { BossFinisherOverlay } from '../../components/TactileGestures';
 import { getEnemyByMode } from '../../config/assets';
 import { getFullModePack } from '../../config/episodesData';
+import {
+  computeSquadBuffs,
+  getActiveBattleSquad,
+  resolveOperatorKit,
+  type ActiveSkillMeta,
+} from '../../config/operatorSkills';
 import { useGameStore } from '../../stores/useGameStore';
 import type { GateEpisode, GateVisitorCase } from '../../types/episodes';
+import type { Operator } from '../../types/game';
 import { haptics } from '../../utils/haptics';
 
 /**
@@ -37,6 +49,8 @@ export const GateInspectorScreen: React.FC = () => {
   const {
     user,
     levelGroup,
+    inventory,
+    squadPresets,
     activeLaunch,
     activeRun,
     setView,
@@ -53,7 +67,11 @@ export const GateInspectorScreen: React.FC = () => {
   const isRoguelite = Boolean(activeLaunch?.fromRogueliteRun && activeRun);
   const chainCount = activeLaunch?.chainCount || 0;
   const moodExpMult = user?.mood === '好有鬥志' ? 1.2 : 1.0;
-  const expMult = Number(((activeLaunch?.expBonusMult || 1.0) * (1 + Math.min(3, chainCount) * 0.25) * moodExpMult).toFixed(2));
+
+  const squad = useMemo(() => getActiveBattleSquad(inventory, squadPresets), [inventory, squadPresets]);
+  const squadBuffs = useMemo(() => computeSquadBuffs(squad, 'grammar'), [squad]);
+  const expMult = Number(((activeLaunch?.expBonusMult || 1.0) * (1 + Math.min(3, chainCount) * 0.25) * moodExpMult * squadBuffs.expMult).toFixed(2));
+  const coinMult = Number(((activeLaunch?.coinBonusMult || 1.0) * squadBuffs.coinMult).toFixed(2));
 
   const pack = useMemo(() => getFullModePack(effectiveLevel), [effectiveLevel]);
   const [episode, setEpisode] = useState<GateEpisode>(pack.gate);
@@ -88,10 +106,26 @@ export const GateInspectorScreen: React.FC = () => {
   // 取消入關阻斷式教學框，改用關卡內零干擾紅筆提示條（頂部 ? 掣隨時可打開完整手冊）
   const [showTutorial, setShowTutorial] = useState(false);
   const [idx, setIdx] = useState(0);
-  const [hp, setHp] = useState(isRoguelite && activeRun ? activeRun.hullHp : isSP ? 4 : 3);
+  const [hp, setHp] = useState((isRoguelite && activeRun ? activeRun.hullHp : isSP ? 4 : 3) + squadBuffs.bonusHp);
+  const [shields, setShields] = useState(
+    (activeLaunch?.startWithShield ? 1 : 0) + (isRoguelite && activeRun ? activeRun.shields : 0) + squadBuffs.startShields
+  );
+  const [squadSp, setSquadSp] = useState<Record<string, number>>(() => {
+    const init: Record<string, number> = {};
+    const baseSp = (activeLaunch?.startWithExtraSp || 0) + squadBuffs.startSp;
+    squad.forEach((op) => {
+      init[op.cardId] = baseSp;
+    });
+    return init;
+  });
+  const [overdriveNext, setOverdriveNext] = useState(false);
+  const [flawZoneIndices, setFlawZoneIndices] = useState<number[]>([]);
+  const [skillIntel, setSkillIntel] = useState<string | null>(null);
+  const [cutIn, setCutIn] = useState<SkillCutInState | null>(null);
   const [earnedCoins, setEarnedCoins] = useState(0);
   const [earnedExp, setEarnedExp] = useState(0);
   const [combo, setCombo] = useState(0);
+  const [correctHits, setCorrectHits] = useState(0);
   const [hitBurst, setHitBurst] = useState<HitBurstEvent | null>(null);
   const [caughtCount, setCaughtCount] = useState(0);
   const [shake, setShake] = useState(false);
@@ -147,6 +181,25 @@ export const GateInspectorScreen: React.FC = () => {
 
     setVerdictStamp(decision === 'CAPTURE' ? 'CAPTURED' : 'APPROVED');
 
+    const rechargeSquadSp = (nextCombo: number, nextHits: number) => {
+      const bonusSp =
+        ((squadBuffs.comboSpOn2 && nextCombo % 2 === 0) ? 1 : 0) +
+        ((squadBuffs.extraSpEvery2Hits && nextHits % 2 === 0) ? 1 : 0);
+      setSquadSp((prev) => {
+        const next: Record<string, number> = { ...prev };
+        squad.forEach((op) => {
+          const kit = resolveOperatorKit(op);
+          if (kit.active) {
+            next[op.cardId] = Math.min(kit.effectiveCost, (next[op.cardId] || 0) + 1 + bonusSp);
+          }
+        });
+        return next;
+      });
+    };
+
+    const odCoin = overdriveNext ? 2 : 1;
+    const odExp = overdriveNext ? 1.5 : 1;
+
     if (currentCase.isImpostor && decision === 'CAPTURE') {
       setRevealedMonster(true);
       setTimeout(() => {
@@ -159,15 +212,19 @@ export const GateInspectorScreen: React.FC = () => {
       audioEngine.playSfx('hit_critical');
       audioEngine.playSfx('railgun_fire');
       const nextCombo = combo + 1;
-      const bonus = Math.round((exactFlawTagged ? 42 : 30) * (activeLaunch?.coinBonusMult || 1));
-      const expGain = Math.round((exactFlawTagged ? 120 : 95) * expMult);
+      const nextHits = correctHits + 1;
+      const bonus = Math.round((exactFlawTagged ? 42 : 30) * coinMult * odCoin);
+      const expGain = Math.round((exactFlawTagged ? 120 : 95) * expMult * odExp);
       setCombo(nextCombo);
+      setCorrectHits(nextHits);
+      setOverdriveNext(false);
+      rechargeSquadSp(nextCombo, nextHits);
       setEarnedCoins((c) => c + bonus);
       setEarnedExp((e) => e + expGain);
       setCaughtCount((n) => n + 1);
       setHitBurst({
         id: Date.now(),
-        headline: exactFlawTagged ? 'DISGUISE SHATTERED!!' : 'IMPOSTOR BUSTED!',
+        headline: overdriveNext ? 'SKILL OVERDRIVE!!' : exactFlawTagged ? 'DISGUISE SHATTERED!!' : 'IMPOSTOR BUSTED!',
         damageText: `-${380 + nextCombo * 110} DMG`,
         expGain,
         coinGain: bonus,
@@ -184,15 +241,19 @@ export const GateInspectorScreen: React.FC = () => {
     } else if (!currentCase.isImpostor && decision === 'APPROVE') {
       audioEngine.playSfx('clear');
       const nextCombo = combo + 1;
-      const bonus = Math.round(28 * (activeLaunch?.coinBonusMult || 1));
-      const expGain = Math.round(95 * expMult);
+      const nextHits = correctHits + 1;
+      const bonus = Math.round(28 * coinMult * odCoin);
+      const expGain = Math.round(95 * expMult * odExp);
       setCombo(nextCombo);
+      setCorrectHits(nextHits);
+      setOverdriveNext(false);
+      rechargeSquadSp(nextCombo, nextHits);
       setEarnedCoins((c) => c + bonus);
       setEarnedExp((e) => e + expGain);
       setCaughtCount((n) => n + 1);
       setHitBurst({
         id: Date.now(),
-        headline: 'CLEARANCE VERIFIED!',
+        headline: overdriveNext ? 'SKILL OVERDRIVE!!' : 'CLEARANCE VERIFIED!',
         expGain,
         coinGain: bonus,
         combo: nextCombo,
@@ -204,6 +265,20 @@ export const GateInspectorScreen: React.FC = () => {
         title: `CLEARANCE GRANTED // 真幹員安全歸艦 +${bonus} CR`,
         detail: currentCase.explanationZh,
         reaction: currentCase.approvedReactionEn,
+      });
+    } else if (shields > 0) {
+      haptics.stamp();
+      audioEngine.playSfx('shield_block');
+      setShields((s) => Math.max(0, s - 1));
+      if (squadBuffs.shieldRefundCoins > 0) {
+        setEarnedCoins((c) => c + squadBuffs.shieldRefundCoins);
+      }
+      if (currentCase.isImpostor) setRevealedMonster(true);
+      setFeedbackBanner({
+        ok: false,
+        title: '🛡️ AEGIS SHIELD // 容錯護盾抵擋失誤（免扣血・連擊保留）',
+        detail: currentCase.explanationZh,
+        reaction: currentCase.isImpostor ? currentCase.approvedReactionEn : currentCase.caughtReactionEn,
       });
     } else {
       haptics.warning();
@@ -237,6 +312,8 @@ export const GateInspectorScreen: React.FC = () => {
     setShutterClosed(false);
     setRevealedMonster(false);
     setFeedbackBanner(null);
+    setFlawZoneIndices([]);
+    setSkillIntel(null);
 
     if (idx + 1 < cases.length) {
       setIdx((i) => i + 1);
@@ -248,8 +325,64 @@ export const GateInspectorScreen: React.FC = () => {
     }
   };
 
+  // ⚡ 施放幹員主動技（文法閘口專用實戰效果！）
+  const handleCastOperatorSkill = (op: Operator, skill: ActiveSkillMeta) => {
+    if (!currentCase || feedbackBanner) return;
+    const kit = resolveOperatorKit(op);
+    const cost = kit.effectiveCost || 2;
+    if ((squadSp[op.cardId] || 0) < cost) return;
+
+    haptics.critical();
+    audioEngine.playSfx('skill_cast');
+    setSquadSp((prev) => ({ ...prev, [op.cardId]: Math.max(0, (prev[op.cardId] || 0) - cost) }));
+
+    const flawIndex =
+      currentCase.isImpostor && currentCase.flawWord
+        ? words.findIndex((w) => cleanWord(w) === cleanWord(currentCase.flawWord!))
+        : -1;
+
+    let effectLog = skill.descZh;
+    if (skill.kind === 'SNIPE_SOLVE') {
+      if (currentCase.isImpostor) {
+        if (flawIndex >= 0) setTaggedWordIdx(flawIndex);
+        effectLog = `識破偽裝！已自動用紅筆標出破綻詞「${currentCase.flawWord || '異常處'}」，立即拍下 ARREST！`;
+        setSkillIntel(`🎯 ${op.nameZh}【${skill.nameZh}】：確認為巴別塔假幹員！已自動標記錯字，立即拍下 ARREST 拘捕！`);
+      } else {
+        effectLog = '深度驗證通過：報告 100% 無文法破綻，確認係真幹員，可安全拍下 APPROVE！';
+        setSkillIntel(`✅ ${op.nameZh}【${skill.nameZh}】：生物特徵與文法完全吻合，安全拍下 APPROVE 放行！`);
+      }
+    } else if (skill.kind === 'PRUNE_WRONG') {
+      if (currentCase.isImpostor && flawIndex >= 0) {
+        const zone = [flawIndex - 1, flawIndex, flawIndex + 1].filter((i) => i >= 0 && i < words.length);
+        setFlawZoneIndices(zone);
+        effectLog = '已用金色框鎖定高危文法破綻區（3 字範圍內）！';
+        setSkillIntel(`🔍 ${op.nameZh}【${skill.nameZh}】：破綻就藏喺報告內金色高危框入面！`);
+      } else {
+        effectLog = '掃描完畢：未發現任何可疑字詞（真幹員機率極高）！';
+        setSkillIntel(`🔍 ${op.nameZh}【${skill.nameZh}】：全句掃描零破綻異常！`);
+      }
+    } else if (skill.kind === 'DEEP_INTEL' || skill.kind === 'AUDIO_LOCK') {
+      const hintTxt = currentCase.isImpostor
+        ? `偵測到文法破綻類型：【${currentCase.flawType || 'GRAMMAR_FLAW'}】${currentCase.fixSuggestion ? `（正確概念參考：${currentCase.fixSuggestion.slice(0, 26)}...）` : ''}`
+        : '語法結構藍圖完全對稱——未偵測到任何時態或贅字錯誤！';
+      effectLog = hintTxt;
+      setSkillIntel(`📐 ${op.nameZh}【${skill.nameZh}】：${hintTxt}`);
+    } else if (skill.kind === 'AEGIS_SHIELD') {
+      setShields((s) => Math.min(3, s + 1));
+      setHp((h) => Math.min(6, h + 1));
+      effectLog = '展開 +1 容錯護盾並修復 +1 艦體耐久！';
+    } else if (skill.kind === 'COMBO_OVERDRIVE') {
+      setOverdriveNext(true);
+      effectLog = '下一次正確審查享 2.0x 信用點 ＋ 1.5x EXP 狂飆！';
+    }
+
+    setCutIn({ operator: op, skill, effectLog });
+    setTimeout(() => setCutIn(null), 850);
+  };
+
   const finishShift = (extraBonus = 0) => {
-    const finalCoins = earnedCoins + extraBonus + (isBoss ? 85 : 40);
+    const bossBounty = isBoss ? squadBuffs.bossKillCoins : 0;
+    const finalCoins = earnedCoins + extraBonus + bossBounty + Math.round((isBoss ? 85 : 40) * coinMult);
     const completionBonusExp = Math.round((isBoss ? 240 : 120) * expMult);
     const finalExp = earnedExp + completionBonusExp;
     const acc = Math.round((caughtCount / Math.max(1, cases.length)) * 100);
@@ -323,6 +456,7 @@ export const GateInspectorScreen: React.FC = () => {
       />
       <div className="fixed inset-0 bg-gradient-to-b from-black/55 via-transparent to-[#060a10]/95 pointer-events-none" />
       <CombatJuiceOverlay burst={hitBurst} />
+      <OperatorSkillCutIn cutIn={cutIn} />
       <MissionCutInBanner
         code={isBoss ? `文法領主 BOSS · GRAMMAR // ${effectiveLevel}` : `文法安檢 GRAMMAR // ${episode.shiftCode}`}
         title={isBoss ? '偽裝對質領主（文法）' : 'AIRLOCK INSPECTION'}
@@ -398,6 +532,22 @@ export const GateInspectorScreen: React.FC = () => {
           danger={isBoss}
           combo={combo}
         />
+        <SquadSkillBar
+          squad={squad}
+          squadSp={squadSp}
+          buffs={squadBuffs}
+          shields={shields}
+          overdriveNext={overdriveNext}
+          disabled={Boolean(feedbackBanner)}
+          onCastSkill={handleCastOperatorSkill}
+        />
+        {skillIntel && (
+          <div className="relative z-20 px-3 max-w-2xl w-full mx-auto">
+            <div className="bg-amber-400/15 border border-amber-400/60 px-3 py-1.5 text-[11px] font-bold text-amber-100">
+              {skillIntel}
+            </div>
+          </div>
+        )}
         <main className="relative z-20 flex-1 flex flex-col justify-between max-w-2xl w-full mx-auto px-3 pb-4 safe-bottom overflow-hidden">
           {/* 上半屏：強化防彈觀察窗（大半身立繪站於窗後！） */}
           <div className="relative flex-1 min-h-[210px] max-h-[310px] border-2 border-slate-600/80 bg-black/35 overflow-hidden flex items-end justify-center shadow-[inset_0_0_40px_rgba(0,0,0,0.85)]">
@@ -531,6 +681,7 @@ export const GateInspectorScreen: React.FC = () => {
                 <div className="flex flex-wrap gap-x-1.5 gap-y-2 relative z-10 leading-snug">
                   {words.map((word, wIdx) => {
                     const isTagged = taggedWordIdx === wIdx;
+                    const isZoneHot = flawZoneIndices.includes(wIdx);
                     const isActualFlaw =
                       Boolean(feedbackBanner) &&
                       currentCase.flawWord &&
@@ -549,6 +700,8 @@ export const GateInspectorScreen: React.FC = () => {
                             ? 'text-rose-700 line-through decoration-2 bg-rose-200/80'
                             : isTagged
                             ? 'text-rose-800 bg-rose-200/75 ring-2 ring-rose-600/80 -rotate-1'
+                            : isZoneHot
+                            ? 'text-amber-950 bg-amber-300/75 ring-2 ring-amber-600'
                             : 'text-[#1c1917] hover:bg-amber-900/10'
                         }`}
                       >

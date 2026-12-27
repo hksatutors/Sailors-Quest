@@ -20,6 +20,7 @@ export interface RadioCrisisCall {
   urgencyLabel: string;
   incomingLineEn: string; // 用 [___] 標示需要空投生字指令的語境缺口
   incomingLineZh: string;
+  audioUrl?: string;
   correctWord: string;
   successReplyEn: string;
   successReplyZh: string;
@@ -128,6 +129,7 @@ export interface CrimeHotspot {
   vocabWord: string;
   pos: string;
   meaningZh: string;
+  audioUrl?: string;
   clueNoteZh: string;
   clueNoteEn?: string;
 }

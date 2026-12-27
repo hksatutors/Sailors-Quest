@@ -1675,7 +1675,7 @@ export const TeacherConsoleScreen: React.FC = () => {
                             : 'border-white/15 bg-black/50 text-slate-300 hover:border-amber-400/50'
                         }`}
                       >
-                        🎙️ 3.0 訪客試玩 Demo 音檔實查（30 段 R2 檢測）
+                        🎙️ 3.0 訪客試玩 Demo 音檔實查（48 段 R2 檢測）
                       </button>
                     </div>
                   </div>

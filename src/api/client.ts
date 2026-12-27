@@ -128,7 +128,7 @@ export interface DemoAudioLevelSummary {
 export interface DemoAudioItem {
   key: string;
   level: 'SP' | 'JS' | 'HS';
-  category: 'VOCAB' | 'LOUNGE' | 'CASE';
+  category: 'ONBOARD' | 'VOCAB' | 'RADIO' | 'LOUNGE' | 'CASE';
   label: string;
   exists: boolean;
   httpCode: number;

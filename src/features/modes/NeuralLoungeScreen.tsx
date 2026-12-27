@@ -27,11 +27,23 @@ import {
 import { CrystalTumblerSvg } from '../../components/GameProps';
 import { RollingNumber } from '../../components/RollingNumber';
 import { ModeTutorialOverlay } from '../../components/ModeTutorialOverlay';
+import {
+  OperatorSkillCutIn,
+  SquadSkillBar,
+  type SkillCutInState,
+} from '../../components/SquadSkillBar';
 import { BossFinisherOverlay } from '../../components/TactileGestures';
 import { getEnemyByMode } from '../../config/assets';
 import { getFullModePack } from '../../config/episodesData';
+import {
+  computeSquadBuffs,
+  getActiveBattleSquad,
+  resolveOperatorKit,
+  type ActiveSkillMeta,
+} from '../../config/operatorSkills';
 import { useGameStore } from '../../stores/useGameStore';
 import type { LoungeCustomerOrder, LoungeEpisode } from '../../types/episodes';
+import type { Operator } from '../../types/game';
 import { haptics } from '../../utils/haptics';
 
 /**
@@ -45,6 +57,8 @@ export const NeuralLoungeScreen: React.FC = () => {
   const {
     user,
     levelGroup,
+    inventory,
+    squadPresets,
     activeLaunch,
     activeRun,
     setView,
@@ -61,7 +75,11 @@ export const NeuralLoungeScreen: React.FC = () => {
   const isRoguelite = Boolean(activeLaunch?.fromRogueliteRun && activeRun);
   const chainCount = activeLaunch?.chainCount || 0;
   const moodExpMult = user?.mood === '好有鬥志' ? 1.2 : 1.0;
-  const expMult = Number(((activeLaunch?.expBonusMult || 1.0) * (1 + Math.min(3, chainCount) * 0.25) * moodExpMult).toFixed(2));
+
+  const squad = useMemo(() => getActiveBattleSquad(inventory, squadPresets), [inventory, squadPresets]);
+  const squadBuffs = useMemo(() => computeSquadBuffs(squad, 'listening'), [squad]);
+  const expMult = Number(((activeLaunch?.expBonusMult || 1.0) * (1 + Math.min(3, chainCount) * 0.25) * moodExpMult * squadBuffs.expMult).toFixed(2));
+  const coinMult = Number(((activeLaunch?.coinBonusMult || 1.0) * squadBuffs.coinMult).toFixed(2));
 
   const pack = useMemo(() => getFullModePack(effectiveLevel), [effectiveLevel]);
   const [episode, setEpisode] = useState<LoungeEpisode>(pack.lounge);
@@ -96,13 +114,30 @@ export const NeuralLoungeScreen: React.FC = () => {
   // 取消阻斷式教學彈窗，改用關卡內 iOS 點擊播音提示＋推杯手勢指引（頂部 ? 掣隨時可開手冊）
   const [showTutorial, setShowTutorial] = useState(false);
   const [idx, setIdx] = useState(0);
-  const [hp, setHp] = useState(isRoguelite && activeRun ? activeRun.hullHp : isSP ? 4 : 3);
+  const [hp, setHp] = useState((isRoguelite && activeRun ? activeRun.hullHp : isSP ? 4 : 3) + squadBuffs.bonusHp);
+  const [shields, setShields] = useState(
+    (activeLaunch?.startWithShield ? 1 : 0) + (isRoguelite && activeRun ? activeRun.shields : 0) + squadBuffs.startShields
+  );
+  const [squadSp, setSquadSp] = useState<Record<string, number>>(() => {
+    const init: Record<string, number> = {};
+    const baseSp = (activeLaunch?.startWithExtraSp || 0) + squadBuffs.startSp;
+    squad.forEach((op) => {
+      init[op.cardId] = baseSp;
+    });
+    return init;
+  });
+  const [overdriveNext, setOverdriveNext] = useState(false);
+  const [freeSubThisOrder, setFreeSubThisOrder] = useState(false);
+  const [skillIntel, setSkillIntel] = useState<string | null>(null);
+  const [cutIn, setCutIn] = useState<SkillCutInState | null>(null);
   const [earnedCoins, setEarnedCoins] = useState(0);
   const [earnedExp, setEarnedExp] = useState(0);
   const [combo, setCombo] = useState(0);
+  const [correctHits, setCorrectHits] = useState(0);
   const [hitBurst, setHitBurst] = useState<HitBurstEvent | null>(null);
   const [perfectCount, setPerfectCount] = useState(0);
   const [audioPlaying, setAudioPlaying] = useState(false);
+  const [audioSource, setAudioSource] = useState<'r2' | 'tts' | 'tap' | null>(null);
   const [hasUserTappedAudio, setHasUserTappedAudio] = useState(false);
   const [showSubtitle, setShowSubtitle] = useState(isSP);
 
@@ -139,7 +174,8 @@ export const NeuralLoungeScreen: React.FC = () => {
       currentOrder.dialogue,
       rate,
       Boolean(user?.isGuest),
-      () => setAudioPlaying(false)
+      () => setAudioPlaying(false),
+      (src) => setAudioSource(src)
     );
   };
 
@@ -186,15 +222,35 @@ export const NeuralLoungeScreen: React.FC = () => {
       audioEngine.playSfx('hit_critical');
       audioEngine.playSfx('clear');
       const nextCombo = combo + 1;
-      const tip = Math.round((showSubtitle && !isSP ? 30 : 44) * (activeLaunch?.coinBonusMult || 1));
-      const expGain = Math.round((115 + nextCombo * 22) * expMult);
+      const nextHits = correctHits + 1;
+      const odCoin = overdriveNext ? 2 : 1;
+      const odExp = overdriveNext ? 1.5 : 1;
+      const subFree = isSP || squadBuffs.freeSubtitle || freeSubThisOrder;
+      const tip = Math.round((showSubtitle && !subFree ? 30 : 44) * coinMult * odCoin);
+      const expGain = Math.round((115 + nextCombo * 22) * expMult * odExp);
       setCombo(nextCombo);
+      setCorrectHits(nextHits);
+      setOverdriveNext(false);
       setEarnedCoins((c) => c + tip);
       setEarnedExp((e) => e + expGain);
       setPerfectCount((n) => n + 1);
+
+      const bonusSp =
+        ((squadBuffs.comboSpOn2 && nextCombo % 2 === 0) ? 1 : 0) +
+        ((squadBuffs.extraSpEvery2Hits && nextHits % 2 === 0) ? 1 : 0);
+      setSquadSp((prev) => {
+        const next: Record<string, number> = { ...prev };
+        squad.forEach((op) => {
+          const kit = resolveOperatorKit(op);
+          if (kit.active) {
+            next[op.cardId] = Math.min(kit.effectiveCost, (next[op.cardId] || 0) + 1 + bonusSp);
+          }
+        });
+        return next;
+      });
       setHitBurst({
         id: Date.now(),
-        headline: isBoss ? 'VIP SATISFIED!!' : 'PERFECT POUR!!',
+        headline: overdriveNext ? 'OVERDRIVE POUR!!' : isBoss ? 'VIP SATISFIED!!' : 'PERFECT POUR!!',
         damageText: isBoss ? `-${420 + nextCombo * 90} SHIELD` : undefined,
         expGain,
         coinGain: tip,
@@ -208,6 +264,20 @@ export const NeuralLoungeScreen: React.FC = () => {
         ok: true,
         reply: currentOrder.happyReplyEn,
         story: currentOrder.happyStoryZh,
+        clue: currentOrder.clueExplainZh,
+      });
+    } else if (shields > 0) {
+      haptics.stamp();
+      audioEngine.playSfx('shield_block');
+      setShields((s) => Math.max(0, s - 1));
+      if (squadBuffs.shieldRefundCoins > 0) {
+        setEarnedCoins((c) => c + squadBuffs.shieldRefundCoins);
+      }
+      outcomeOpenedAtRef.current = Date.now();
+      setOutcome({
+        ok: false,
+        reply: `🛡️ 容錯護盾已擋下失誤（免扣血・連擊保留）！${currentOrder.failReplyEn}`,
+        story: currentOrder.clueHighlightEn,
         clue: currentOrder.clueExplainZh,
       });
     } else {
@@ -234,6 +304,8 @@ export const NeuralLoungeScreen: React.FC = () => {
     setShelfTab('BASE');
     setSlideY(0);
     setOutcome(null);
+    setFreeSubThisOrder(false);
+    setSkillIntel(null);
 
     if (idx + 1 < orders.length) {
       setIdx((i) => i + 1);
@@ -244,8 +316,58 @@ export const NeuralLoungeScreen: React.FC = () => {
     }
   };
 
+  // ⚡ 施放幹員主動技（深夜調配室專用實戰效果！）
+  const handleCastOperatorSkill = (op: Operator, skill: ActiveSkillMeta) => {
+    if (!currentOrder || outcome) return;
+    const kit = resolveOperatorKit(op);
+    const cost = kit.effectiveCost || 2;
+    if ((squadSp[op.cardId] || 0) < cost) return;
+
+    haptics.critical();
+    audioEngine.playSfx('skill_cast');
+    setSquadSp((prev) => ({ ...prev, [op.cardId]: Math.max(0, (prev[op.cardId] || 0) - cost) }));
+
+    let effectLog = skill.descZh;
+    if (skill.kind === 'SNIPE_SOLVE') {
+      setPickedBase(currentOrder.requiredBase);
+      setPickedEffect(currentOrder.requiredEffect);
+      setShelfTab('MODIFIER');
+      audioEngine.playSfx('pour_liquid');
+      effectLog = '已自動注入正確基底＋功效核心，只差最後一層冰熱規格！';
+      setSkillIntel(`🎯 ${op.nameZh}【${skill.nameZh}】：已精準注入前兩層配方，確認 03 SPEC 即刻推杯！`);
+    } else if (skill.kind === 'PRUNE_WRONG') {
+      setPickedBase(currentOrder.requiredBase);
+      setShelfTab('EFFECT');
+      audioEngine.playSfx('pour_liquid');
+      effectLog = '已自動鎖定並倒入正確 01 BASE 基底液！';
+      setSkillIntel(`🧪 ${op.nameZh}【${skill.nameZh}】：01 BASE 已自動注入正確基底！`);
+    } else if (skill.kind === 'DEEP_INTEL') {
+      setFreeSubThisOrder(true);
+      setShowSubtitle(true);
+      effectLog = `關鍵線索：「${currentOrder.clueHighlightEn}」（免費開字幕）`;
+      setSkillIntel(`🔍 ${op.nameZh}【${skill.nameZh}】：關鍵原句 — "${currentOrder.clueHighlightEn}"`);
+    } else if (skill.kind === 'AUDIO_LOCK') {
+      setFreeSubThisOrder(true);
+      setShowSubtitle(true);
+      playOrderVoice(0.8, true);
+      effectLog = '已切換 0.80x 清晰慢速重播＋免費開啟字幕！';
+      setSkillIntel(`🎧 ${op.nameZh}【${skill.nameZh}】：慢速清晰回放中 — "${currentOrder.clueHighlightEn}"`);
+    } else if (skill.kind === 'AEGIS_SHIELD') {
+      setShields((s) => Math.min(3, s + 1));
+      setHp((h) => Math.min(6, h + 1));
+      effectLog = '展開 +1 容錯護盾並回復 +1 耐久！';
+    } else if (skill.kind === 'COMBO_OVERDRIVE') {
+      setOverdriveNext(true);
+      effectLog = '下一杯完美上桌啟動 2.0x 小費 ＋ 1.5x EXP 狂飆！';
+    }
+
+    setCutIn({ operator: op, skill, effectLog });
+    setTimeout(() => setCutIn(null), 850);
+  };
+
   const finishNight = (extraBonus = 0) => {
-    const finalCoins = earnedCoins + extraBonus + (isBoss ? 90 : 45);
+    const bossBounty = isBoss ? squadBuffs.bossKillCoins : 0;
+    const finalCoins = earnedCoins + extraBonus + bossBounty + Math.round((isBoss ? 90 : 45) * coinMult);
     const completionBonusExp = Math.round((isBoss ? 250 : 130) * expMult);
     const finalExp = earnedExp + completionBonusExp;
     const acc = Math.round((perfectCount / Math.max(1, orders.length)) * 100);
@@ -329,6 +451,7 @@ export const NeuralLoungeScreen: React.FC = () => {
       <div className="fixed inset-0 bg-gradient-to-b from-black/55 via-transparent to-[#090508]/95 pointer-events-none" />
       <AmbientLightMotes tone={isBoss ? 'crimson' : 'amber'} />
       <CombatJuiceOverlay burst={hitBurst} />
+      <OperatorSkillCutIn cutIn={cutIn} />
       <MissionCutInBanner
         code={isBoss ? `聆聽領主 BOSS · LISTENING // ${effectiveLevel}` : `聆聽吧檯 LISTENING // ${effectiveLevel}`}
         title={isBoss ? '午夜 VIP 領主（聆聽）' : 'RECOVERY BAR SHIFT'}
@@ -406,6 +529,22 @@ export const NeuralLoungeScreen: React.FC = () => {
           danger={isBoss}
           combo={combo}
         />
+        <SquadSkillBar
+          squad={squad}
+          squadSp={squadSp}
+          buffs={squadBuffs}
+          shields={shields}
+          overdriveNext={overdriveNext}
+          disabled={Boolean(outcome)}
+          onCastSkill={handleCastOperatorSkill}
+        />
+        {skillIntel && (
+          <div className="relative z-20 px-3 max-w-2xl w-full mx-auto">
+            <div className="bg-amber-400/15 border border-amber-400/60 px-3 py-1.5 text-[11px] font-bold text-amber-100">
+              {skillIntel}
+            </div>
+          </div>
+        )}
         <main className="relative z-20 flex-1 flex flex-col justify-between max-w-2xl w-full mx-auto overflow-hidden">
           {/* 上半屏：客人大半身立繪 ＋ 劇院語音對話條 */}
           <div className="relative flex-1 min-h-[200px] flex flex-col justify-end px-3 overflow-hidden">
@@ -447,6 +586,16 @@ export const NeuralLoungeScreen: React.FC = () => {
                 </div>
 
                 <div className="flex items-center gap-1 shrink-0">
+                  {audioSource === 'r2' && (
+                    <span className="border border-emerald-400/50 bg-emerald-500/15 px-1.5 py-0.5 font-tech text-[8px] font-black text-emerald-300">
+                      HD
+                    </span>
+                  )}
+                  {audioSource === 'tts' && (
+                    <span className="border border-slate-500/50 bg-slate-800/70 px-1.5 py-0.5 font-tech text-[8px] font-bold text-slate-300">
+                      TTS
+                    </span>
+                  )}
                   <button
                     type="button"
                     onClick={() => playOrderVoice(1.0, true)}

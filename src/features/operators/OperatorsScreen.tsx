@@ -1,7 +1,12 @@
-import React, { useEffect, useState } from 'react';
-import { ArrowLeft, Check, Crown, Sparkles, Star } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { ArrowLeft, Check, Crown, Shield, Sparkles, Star, Zap } from 'lucide-react';
 import { audioEngine } from '../../audio/audioEngine';
 import { FACTION_META, getOperatorDisplayUrl, MEDIA_ASSETS } from '../../config/assets';
+import {
+  computeSquadBuffs,
+  getActiveBattleSquad,
+  resolveOperatorKit,
+} from '../../config/operatorSkills';
 import { useGameStore } from '../../stores/useGameStore';
 import type { Operator, SkinSlot } from '../../types/game';
 
@@ -34,6 +39,18 @@ export const OperatorsScreen: React.FC = () => {
 
   const activeKey = squadPresets.activeIndex === 2 ? 'preset2' : squadPresets.activeIndex === 3 ? 'preset3' : 'preset1';
   const activeIds = squadPresets[activeKey] || [];
+
+  const activeSquadOps = useMemo(() => getActiveBattleSquad(inventory, squadPresets), [inventory, squadPresets]);
+  const squadBuffSummary = useMemo(() => computeSquadBuffs(activeSquadOps, 'vocab'), [activeSquadOps]);
+  const selectedKit = useMemo(() => (selectedOp ? resolveOperatorKit(selectedOp) : null), [selectedOp]);
+
+  const setAsSquadLeader = async (cardId: string) => {
+    audioEngine.playSfx('clear');
+    const rest = activeIds.filter((id) => id !== cardId);
+    const nextIds = [cardId, ...rest].slice(0, 5);
+    await updateSquadPresets({ ...squadPresets, [activeKey]: nextIds });
+    showToast('👑 已設為小隊 1 號隊長位！（SSR 幹員將即時啟動全隊隊長光環）');
+  };
 
   const toggleSquadMember = async (cardId: string) => {
     audioEngine.playSfx('click');
@@ -127,23 +144,70 @@ export const OperatorsScreen: React.FC = () => {
                   key={slotIdx}
                   onClick={() => op && setSelectedOp(op)}
                   className={`h-24 rounded-xl border overflow-hidden relative flex items-center justify-center bg-slate-950 cursor-pointer ${
-                    slotIdx === 0 ? 'border-amber-400' : 'border-slate-700'
+                    slotIdx === 0 ? 'border-amber-400 shadow-[0_0_12px_rgba(251,191,36,0.3)]' : 'border-slate-700'
                   }`}
                 >
+                  {slotIdx === 0 && (
+                    <span className="absolute top-0.5 left-0.5 z-10 bg-amber-400 text-slate-950 font-tech text-[8px] font-black px-1">
+                      隊長
+                    </span>
+                  )}
                   {op ? (
                     <>
                       <img src={op.imageUrl} alt={op.nameZh} className="w-full h-full object-cover object-top" />
                       <div className="absolute inset-x-0 bottom-0 bg-black/80 px-1 py-0.5 text-[9px] font-bold text-white truncate text-center">
-                        {slotIdx === 0 ? '👑' : ''}
                         {op.nameZh}
                       </div>
                     </>
                   ) : (
-                    <span className="text-[10px] font-mono text-slate-600">空位</span>
+                    <span className="text-[10px] font-mono text-slate-600">{slotIdx === 0 ? '隊長位' : '空位'}</span>
                   )}
                 </div>
               );
             })}
+          </div>
+
+          {/* 🆕 即時小隊技能與隊長光環總覽 */}
+          <div className="bg-black/55 border border-cyan-400/25 px-3 py-2 space-y-1">
+            <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
+              {squadBuffSummary.leaderAura ? (
+                <span className="font-bold text-amber-300 flex items-center gap-1">
+                  <Crown className="w-3.5 h-3.5 shrink-0" />
+                  隊長技【{squadBuffSummary.leaderAura.nameZh}】生效中
+                </span>
+              ) : (
+                <span className="text-slate-400 text-[10px]">
+                  💡 將 SSR 幹員放到「1 號隊長位」即可啟動全隊 SSR 隊長光環！
+                </span>
+              )}
+              <div className="flex items-center gap-1.5 font-tech text-[10px]">
+                {squadBuffSummary.startShields > 0 && (
+                  <span className="text-sky-300 flex items-center gap-0.5">
+                    <Shield className="w-3 h-3" /> +{squadBuffSummary.startShields}
+                  </span>
+                )}
+                {squadBuffSummary.startSp > 0 && (
+                  <span className="text-amber-300 flex items-center gap-0.5">
+                    <Zap className="w-3 h-3" /> 開局SP+{squadBuffSummary.startSp}
+                  </span>
+                )}
+                <span className="text-emerald-300">
+                  EXP x{squadBuffSummary.expMult} · CR x{squadBuffSummary.coinMult}
+                </span>
+              </div>
+            </div>
+            {squadBuffSummary.activePassiveLabels.length > 0 && (
+              <div className="flex flex-wrap gap-1 pt-0.5">
+                {squadBuffSummary.activePassiveLabels.slice(0, 5).map((lbl) => (
+                  <span
+                    key={lbl}
+                    className="bg-white/5 border border-white/10 px-1.5 py-0.5 font-tech text-[9px] text-slate-200"
+                  >
+                    {lbl}
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
         </div>
 
@@ -174,11 +238,48 @@ export const OperatorsScreen: React.FC = () => {
                 </span>
               </div>
 
-              <div className="text-xs text-slate-300">
-                ⚡ 主動技：<strong className="text-cyan-300">{selectedOp.activeSkill}</strong>（{selectedOp.chargeCost} SP）
-                <br />
-                🔮 勢力效果：{FACTION_META[selectedOp.factionKey].tacticalDesc}
-              </div>
+              {/* 完整分階技能欄（SSR 隊長＋主動＋被動 / SR 常駐被動 / R 快充主動） */}
+              {selectedKit && (
+                <div className="space-y-1.5 text-xs">
+                  {selectedKit.leaderAura && (
+                    <div className="bg-amber-400/10 border-l-2 border-amber-400 px-2.5 py-1.5">
+                      <div className="font-black text-amber-300 flex items-center gap-1">
+                        <Crown className="w-3.5 h-3.5" /> SSR 隊長技：{selectedKit.leaderAura.nameZh}
+                      </div>
+                      <div className="text-[11px] text-amber-100/90 mt-0.5">{selectedKit.leaderAura.descZh}</div>
+                    </div>
+                  )}
+
+                  {selectedKit.active && (
+                    <div className="bg-cyan-500/10 border-l-2 border-cyan-400 px-2.5 py-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-black text-cyan-300 flex items-center gap-1">
+                          <Zap className="w-3.5 h-3.5" /> 主動技：{selectedKit.active.nameZh}
+                        </span>
+                        <span className="font-tech text-[10px] text-amber-300 font-bold">
+                          {selectedKit.effectiveCost} SP
+                          {selectedKit.stars >= 2 && selectedKit.effectiveCost < selectedKit.active.baseCost ? ' (★2減費)' : ''}
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-slate-200 mt-0.5">{selectedKit.active.descZh}</div>
+                    </div>
+                  )}
+
+                  {selectedKit.passive && (
+                    <div className="bg-purple-500/10 border-l-2 border-purple-400 px-2.5 py-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-black text-purple-300 flex items-center gap-1">
+                          <Sparkles className="w-3.5 h-3.5" /> 常駐被動：{selectedKit.passive.nameZh}
+                        </span>
+                        {selectedKit.stars >= 2 && (
+                          <span className="font-tech text-[10px] text-amber-300 font-bold">★{selectedKit.stars} 強化+25%</span>
+                        )}
+                      </div>
+                      <div className="text-[11px] text-slate-200 mt-0.5">{selectedKit.passive.descZh}</div>
+                    </div>
+                  )}
+                </div>
+              )}
 
               {/* 信賴進度條 */}
               <div>
@@ -221,25 +322,31 @@ export const OperatorsScreen: React.FC = () => {
                 })}
               </div>
 
-              <div className="grid grid-cols-2 gap-2 pt-1">
+              <div className="grid grid-cols-3 gap-1.5 pt-1">
                 <button
                   onClick={() => toggleSquadMember(selectedOp.cardId)}
-                  className={`rounded-xl py-2 text-xs font-black ${
+                  className={`rounded-xl py-2 text-[11px] font-black ${
                     activeIds.includes(selectedOp.cardId)
                       ? 'border border-rose-400 bg-rose-500/20 text-rose-200'
                       : 'bg-cyan-400 text-slate-950'
                   }`}
                 >
-                  {activeIds.includes(selectedOp.cardId) ? '移出目前小隊' : '+ 編入目前小隊'}
+                  {activeIds.includes(selectedOp.cardId) ? '移出小隊' : '+ 編入小隊'}
+                </button>
+                <button
+                  onClick={() => setAsSquadLeader(selectedOp.cardId)}
+                  className="rounded-xl border border-amber-400/70 bg-amber-400/20 py-2 text-[11px] font-black text-amber-200 flex items-center justify-center gap-1"
+                >
+                  <Crown className="w-3 h-3" /> 設為隊長
                 </button>
                 <button
                   onClick={() => {
                     setFeaturedOperator(selectedOp.cardId, trust.equippedSkin || 'DEFAULT');
                     showToast(`👑 已將【${selectedOp.nameZh}】設為大廳駐艦看板！`);
                   }}
-                  className="rounded-xl border border-amber-400 bg-amber-400/15 py-2 text-xs font-black text-amber-200 flex items-center justify-center gap-1"
+                  className="rounded-xl border border-cyan-400/50 bg-cyan-500/15 py-2 text-[11px] font-black text-cyan-200 flex items-center justify-center gap-1"
                 >
-                  <Crown className="w-3.5 h-3.5" /> 設為大廳看板
+                  設為看板
                 </button>
               </div>
             </div>

@@ -21,11 +21,23 @@ import {
 import { LiveOscilloscope } from '../../components/GameProps';
 import { RollingNumber } from '../../components/RollingNumber';
 import { ModeTutorialOverlay } from '../../components/ModeTutorialOverlay';
+import {
+  OperatorSkillCutIn,
+  SquadSkillBar,
+  type SkillCutInState,
+} from '../../components/SquadSkillBar';
 import { BossFinisherOverlay } from '../../components/TactileGestures';
 import { getEnemyByMode, getOperatorDisplayUrl, MEDIA_ASSETS } from '../../config/assets';
 import { getFullModePack } from '../../config/episodesData';
+import {
+  computeSquadBuffs,
+  getActiveBattleSquad,
+  resolveOperatorKit,
+  type ActiveSkillMeta,
+} from '../../config/operatorSkills';
 import { useGameStore } from '../../stores/useGameStore';
 import type { RadioCrisisCall, RadioOpEpisode, RadioWordCard } from '../../types/episodes';
+import type { Operator } from '../../types/game';
 import { haptics } from '../../utils/haptics';
 
 /**
@@ -39,6 +51,7 @@ export const RadioOpsScreen: React.FC = () => {
     user,
     levelGroup,
     inventory,
+    squadPresets,
     activeLaunch,
     activeRun,
     setView,
@@ -55,7 +68,11 @@ export const RadioOpsScreen: React.FC = () => {
   const isRoguelite = Boolean(activeLaunch?.fromRogueliteRun && activeRun);
   const chainCount = activeLaunch?.chainCount || 0;
   const moodExpMult = user?.mood === '好有鬥志' ? 1.2 : 1.0;
-  const expMult = Number(((activeLaunch?.expBonusMult || 1.0) * (1 + Math.min(3, chainCount) * 0.25) * moodExpMult).toFixed(2));
+
+  const squad = useMemo(() => getActiveBattleSquad(inventory, squadPresets), [inventory, squadPresets]);
+  const squadBuffs = useMemo(() => computeSquadBuffs(squad, 'vocab'), [squad]);
+  const expMult = Number(((activeLaunch?.expBonusMult || 1.0) * (1 + Math.min(3, chainCount) * 0.25) * moodExpMult * squadBuffs.expMult).toFixed(2));
+  const coinMult = Number(((activeLaunch?.coinBonusMult || 1.0) * squadBuffs.coinMult).toFixed(2));
 
   const pack = useMemo(() => getFullModePack(effectiveLevel), [effectiveLevel]);
   const [episode, setEpisode] = useState<RadioOpEpisode>(pack.radio);
@@ -64,14 +81,29 @@ export const RadioOpsScreen: React.FC = () => {
   const bossEnemy = useMemo(() => getEnemyByMode('vocab', 'boss', 0), []);
   const attemptResultsRef = useRef<Map<string, boolean>>(new Map());
 
-  const squad = useMemo(() => inventory.slice(0, 4), [inventory]);
   const getOp = (idx: number) => squad[idx % Math.max(1, squad.length)] || null;
 
   const [phase, setPhase] = useState<'intel' | 'live' | 'finisher' | 'summary'>('intel');
   // 取消入關阻斷式教學框，改用關卡內零干擾動態手勢提示（頂部 ? 掣隨時可打開完整手冊）
   const [showTutorial, setShowTutorial] = useState(false);
-  const [hp, setHp] = useState(isRoguelite && activeRun ? activeRun.hullHp : isSP ? 4 : 3);
+  const [hp, setHp] = useState((isRoguelite && activeRun ? activeRun.hullHp : isSP ? 4 : 3) + squadBuffs.bonusHp);
+  const [shields, setShields] = useState(
+    (activeLaunch?.startWithShield ? 1 : 0) + (isRoguelite && activeRun ? activeRun.shields : 0) + squadBuffs.startShields
+  );
+  const [squadSp, setSquadSp] = useState<Record<string, number>>(() => {
+    const init: Record<string, number> = {};
+    const baseSp = (activeLaunch?.startWithExtraSp || 0) + squadBuffs.startSp;
+    squad.forEach((op) => {
+      init[op.cardId] = baseSp;
+    });
+    return init;
+  });
+  const [overdriveNext, setOverdriveNext] = useState(false);
+  const [prunedWords, setPrunedWords] = useState<string[]>([]);
+  const [skillIntel, setSkillIntel] = useState<string | null>(null);
+  const [cutIn, setCutIn] = useState<SkillCutInState | null>(null);
   const [combo, setCombo] = useState(0);
+  const [correctHits, setCorrectHits] = useState(0);
   const [peakCombo, setPeakCombo] = useState(0);
   const [earnedCoins, setEarnedCoins] = useState(0);
   const [earnedExp, setEarnedExp] = useState(0);
@@ -138,19 +170,31 @@ export const RadioOpsScreen: React.FC = () => {
     }
   };
 
+  const playCrisisVoice = (crisis: RadioCrisisCall, rate = 0.98) => {
+    const cleanScript = crisis.incomingLineEn.replace(/\[___\]/g, 'blank');
+    if (crisis.audioUrl) {
+      audioEngine.playDirectUrl(crisis.audioUrl, rate, undefined, () =>
+        audioEngine.playWebSpeech(cleanScript, rate, 'Female')
+      );
+    } else {
+      audioEngine.playWebSpeech(cleanScript, rate, 'Female');
+    }
+  };
+
   const beginLiveComms = () => {
     haptics.tap();
     audioEngine.playSfx(isBoss ? 'boss_alarm' : 'click');
     if (isBoss) audioEngine.playDirectUrl(MEDIA_ASSETS.bossVoices.vocab, 1.0);
     const first = isBoss ? episode.bossCalls[0] : episode.crises[0];
     if (first) {
-      audioEngine.playWebSpeech(first.incomingLineEn.replace(/\[___\]/g, 'blank'), 0.98, 'Female');
+      playCrisisVoice(first, 0.98);
     }
     setPhase('live');
   };
 
   const finishMission = (bonusExtra = 0) => {
-    const finalCoins = earnedCoins + bonusExtra + (isBoss ? 85 : 45);
+    const bossBounty = isBoss ? squadBuffs.bossKillCoins : 0;
+    const finalCoins = earnedCoins + bonusExtra + bossBounty + Math.round((isBoss ? 85 : 45) * coinMult);
     const completionBonusExp = Math.round((isBoss ? 220 : 120) * expMult);
     const finalExp = earnedExp + completionBonusExp;
     const totalCalls = isBoss ? episode.bossCalls.length : episode.crises.length;
@@ -233,23 +277,45 @@ export const RadioOpsScreen: React.FC = () => {
       audioEngine.playSfx('hit_critical');
       if (combo >= 1) audioEngine.playSfx('railgun_fire');
       const nextCombo = combo + 1;
-      const gain = Math.round((28 + nextCombo * 8) * (activeLaunch?.coinBonusMult || 1));
-      const expGain = Math.round((95 + nextCombo * 20) * expMult);
+      const nextHits = correctHits + 1;
+      const odCoin = overdriveNext ? 2 : 1;
+      const odExp = overdriveNext ? 1.5 : 1;
+      const gain = Math.round((28 + nextCombo * 8) * coinMult * odCoin);
+      const expGain = Math.round((95 + nextCombo * 20) * expMult * odExp);
       const dmg = 340 + nextCombo * 120;
       setEarnedCoins((c) => c + gain);
       setEarnedExp((e) => e + expGain);
       setCombo(nextCombo);
+      setCorrectHits(nextHits);
       setPeakCombo((p) => Math.max(p, nextCombo));
+      setOverdriveNext(false);
+      setPrunedWords([]);
+      setSkillIntel(null);
+
+      // 為全體小隊充能 SP（含 SSR/SR 被動額外充能！）
+      const bonusSp =
+        ((squadBuffs.comboSpOn2 && nextCombo % 2 === 0) ? 1 : 0) +
+        ((squadBuffs.extraSpEvery2Hits && nextHits % 2 === 0) ? 1 : 0);
+      setSquadSp((prev) => {
+        const next: Record<string, number> = { ...prev };
+        squad.forEach((op) => {
+          const kit = resolveOperatorKit(op);
+          if (kit.active) {
+            next[op.cardId] = Math.min(kit.effectiveCost, (next[op.cardId] || 0) + 1 + bonusSp);
+          }
+        });
+        return next;
+      });
       setShake(true);
       setTimeout(() => setShake(false), 190);
       setHitBurst({
         id: Date.now(),
-        headline: nextCombo >= 3 ? 'OVERDRIVE BLAST!!' : isBoss ? 'SIGNAL BREACH!!' : 'DIRECT HIT!',
+        headline: overdriveNext ? 'SKILL OVERDRIVE!!' : nextCombo >= 3 ? 'OVERDRIVE BLAST!!' : isBoss ? 'SIGNAL BREACH!!' : 'DIRECT HIT!',
         damageText: `-${dmg} DMG`,
         expGain,
         coinGain: gain,
         combo: nextCombo,
-        tone: nextCombo >= 3 ? 'amber' : 'cyan',
+        tone: overdriveNext || nextCombo >= 3 ? 'amber' : 'cyan',
       });
       setTimeout(() => setHitBurst(null), 540);
       setReplyFlash({ en: targetCrisis.successReplyEn, zh: targetCrisis.successReplyZh, ok: true });
@@ -269,12 +335,27 @@ export const RadioOpsScreen: React.FC = () => {
         } else if (waveIdx + 1 < episode.crises.length) {
           const nextC = episode.crises[waveIdx + 1];
           setWaveIdx((w) => w + 1);
-          audioEngine.playWebSpeech(nextC.incomingLineEn.replace(/\[___\]/g, 'blank'), 0.98, 'Female');
+          playCrisisVoice(nextC, 0.98);
         } else {
           finishMission(0);
         }
       }, 480);
     } else {
+      if (shields > 0) {
+        // 容錯護盾自動擋傷＋保連擊！
+        haptics.stamp();
+        audioEngine.playSfx('shield_block');
+        setShields((s) => Math.max(0, s - 1));
+        if (squadBuffs.shieldRefundCoins > 0) {
+          setEarnedCoins((c) => c + squadBuffs.shieldRefundCoins);
+        }
+        setReplyFlash({
+          en: 'AEGIS SHIELD ABSORBED IMPACT! COMBO SAFE!',
+          zh: `🛡️ 護盾成功抵擋失誤並保住連擊！提示：${targetCrisis.wrongHintZh}`,
+          ok: false,
+        });
+        return;
+      }
       haptics.warning();
       audioEngine.playSfx('wrong');
       setCombo(0);
@@ -288,6 +369,60 @@ export const RadioOpsScreen: React.FC = () => {
           : [...prev, { word: targetCrisis.correctWord, hint: targetCrisis.wrongHintZh }]
       );
     }
+  };
+
+  // ⚡ 施放幹員主動技（SSR / SR / R 全面落場！）
+  const handleCastOperatorSkill = (op: Operator, skill: ActiveSkillMeta) => {
+    if (!currentCrisis || resolving) return;
+    const kit = resolveOperatorKit(op);
+    const cost = kit.effectiveCost || 2;
+    if ((squadSp[op.cardId] || 0) < cost) return;
+
+    haptics.critical();
+    audioEngine.playSfx('skill_cast');
+    setSquadSp((prev) => ({ ...prev, [op.cardId]: Math.max(0, (prev[op.cardId] || 0) - cost) }));
+
+    let effectLog = skill.descZh;
+    const targetCard = episode.wordCards.find(
+      (c) => c.word.toLowerCase() === currentCrisis.correctWord.toLowerCase()
+    );
+
+    if (skill.kind === 'SNIPE_SOLVE' && targetCard) {
+      effectLog = `精準空投【${targetCard.word.toUpperCase()}】，直接貫穿前線干擾！`;
+      setCutIn({ operator: op, skill, effectLog });
+      setTimeout(() => {
+        setCutIn(null);
+        deployWordToCrisis(targetCard, currentCrisis);
+      }, 720);
+      return;
+    } else if (skill.kind === 'PRUNE_WRONG') {
+      const wrongs = episode.wordCards
+        .filter((c) => c.word.toLowerCase() !== currentCrisis.correctWord.toLowerCase())
+        .slice(0, 2)
+        .map((c) => c.word.toLowerCase());
+      setPrunedWords(wrongs);
+      effectLog = `已清除 ${wrongs.length} 張錯誤干擾晶片！`;
+    } else if (skill.kind === 'DEEP_INTEL' || skill.kind === 'AUDIO_LOCK') {
+      if (skill.kind === 'AUDIO_LOCK') {
+        playCrisisVoice(currentCrisis, 0.82);
+      }
+      const firstChar = currentCrisis.correctWord.slice(0, 1).toUpperCase();
+      const clue = targetCard
+        ? `首字母「${firstChar}...」(${targetCard.pos})｜釋義：${targetCard.meaningZh}${targetCard.rootHint ? `｜字根：${targetCard.rootHint}` : ''}`
+        : `首字母「${firstChar}...」｜${currentCrisis.wrongHintZh}`;
+      setSkillIntel(`🔍 ${op.nameZh}【${skill.nameZh}】：${clue}`);
+      effectLog = clue;
+    } else if (skill.kind === 'AEGIS_SHIELD') {
+      setShields((s) => Math.min(3, s + 1));
+      setHp((h) => Math.min(6, h + 1));
+      effectLog = '展開 +1 容錯護盾並修復 +1 艦體耐久！';
+    } else if (skill.kind === 'COMBO_OVERDRIVE') {
+      setOverdriveNext(true);
+      effectLog = '下次命中啟動 2.0x 信用點 ＋ 1.5x EXP 狂飆！';
+    }
+
+    setCutIn({ operator: op, skill, effectLog });
+    setTimeout(() => setCutIn(null), 850);
   };
 
   const findDropTargetId = (clientX: number, clientY: number): string | null => {
@@ -347,6 +482,7 @@ export const RadioOpsScreen: React.FC = () => {
       <div className="fixed inset-0 crt-scanlines pointer-events-none" />
       <AmbientLightMotes tone={isBoss ? 'crimson' : 'cyan'} />
       <CombatJuiceOverlay burst={hitBurst} />
+      <OperatorSkillCutIn cutIn={cutIn} />
       <MissionCutInBanner
         code={isBoss ? `生字領主 BOSS · VOCAB // ${effectiveLevel}` : `生字特訓 VOCAB // ${effectiveLevel}`}
         title={isBoss ? '三線急電領主（生字）' : episode.titleEn}
@@ -481,6 +617,22 @@ export const RadioOpsScreen: React.FC = () => {
           danger={isBoss}
           combo={combo}
         />
+        <SquadSkillBar
+          squad={squad}
+          squadSp={squadSp}
+          buffs={squadBuffs}
+          shields={shields}
+          overdriveNext={overdriveNext}
+          disabled={resolving}
+          onCastSkill={handleCastOperatorSkill}
+        />
+        {skillIntel && (
+          <div className="relative z-20 px-3 max-w-2xl w-full mx-auto">
+            <div className="bg-amber-400/15 border border-amber-400/60 px-3 py-1.5 text-[11px] font-bold text-amber-100">
+              {skillIntel}
+            </div>
+          </div>
+        )}
         <main className="relative z-20 flex-1 flex flex-col justify-between overflow-hidden max-w-2xl w-full mx-auto px-3 pb-4 safe-bottom">
           {/* 上半屏：實景全息通話主舞台 */}
           {isBoss ? (
@@ -615,7 +767,7 @@ export const RadioOpsScreen: React.FC = () => {
                     </button>
                     <button
                       type="button"
-                      onClick={() => audioEngine.playWebSpeech(currentCrisis.incomingLineEn.replace(/\[___\]/g, 'blank'), 0.96)}
+                      onClick={() => playCrisisVoice(currentCrisis, 0.96)}
                       className="text-cyan-300 hover:text-white p-1"
                       aria-label="Replay voice"
                     >
@@ -676,21 +828,26 @@ export const RadioOpsScreen: React.FC = () => {
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               {episode.wordCards.map((card, cIdx) => {
                 const isDragging = draggingCard?.id === card.id;
+                const isPruned = prunedWords.includes(card.word.toLowerCase());
                 const tilt = cIdx % 2 === 0 ? '-rotate-[0.6deg]' : 'rotate-[0.6deg]';
                 return (
                   <button
                     key={card.id}
                     type="button"
-                    disabled={resolving}
-                    onPointerDown={(e) => handleCardDown(e, card)}
+                    disabled={resolving || isPruned}
+                    onPointerDown={(e) => !isPruned && handleCardDown(e, card)}
                     onPointerMove={handleCardMove}
-                    onPointerUp={(e) => handleCardUp(e, card)}
+                    onPointerUp={(e) => !isPruned && handleCardUp(e, card)}
                     onPointerCancel={() => {
                       setDraggingCard(null);
                       setHoverTargetId(null);
                     }}
-                    className={`touch-none select-none ${tilt} hover:rotate-0 relative overflow-hidden brushed-steel border-t-2 border-t-cyan-400 border-x border-b border-white/15 px-3 py-3 text-left transition active:scale-95 ${
-                      isDragging ? 'opacity-25 scale-95 border-amber-400' : 'hover:border-t-amber-400'
+                    className={`touch-none select-none ${tilt} hover:rotate-0 relative overflow-hidden brushed-steel border-t-2 border-x border-b border-white/15 px-3 py-3 text-left transition active:scale-95 ${
+                      isPruned
+                        ? 'opacity-25 line-through border-t-rose-500/40 cursor-not-allowed'
+                        : isDragging
+                        ? 'opacity-25 scale-95 border-amber-400 border-t-amber-400'
+                        : 'border-t-cyan-400 hover:border-t-amber-400'
                     }`}
                   >
                     <div className="flex items-center justify-between font-tech text-[9px] text-slate-400 mb-1">
