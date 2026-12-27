@@ -1,9 +1,11 @@
 import { create } from 'zustand';
 import { apiClient } from '../api/client';
 import { audioEngine } from '../audio/audioEngine';
+import { markDailyCheckInSeen } from '../components/DailyCheckInModal';
 import { markUpdateNoticeSeen } from '../components/UpdateNoticeModal';
 import { ACHIEVEMENTS_CATALOG, ENEMY_COMPENDIUM, NAVIGATORS } from '../config/assets';
 import { DEMO_OPERATORS, getDemoPack } from '../config/demoData';
+import { pickStarterSquadFromPool } from '../config/operatorSkills';
 import {
   generateSectorRunMap,
   getInitialHullHp,
@@ -129,13 +131,15 @@ function resetGuestDemoStorage() {
     const keysToRemove: string[] = [];
     for (let i = 0; i < localStorage.length; i++) {
       const k = localStorage.key(i);
-      if (k && k.includes('GUEST_DEMO')) {
+      if (k && (k.includes('GUEST_DEMO') || k.startsWith('noah3_tut_'))) {
         keysToRemove.push(k);
       }
     }
     keysToRemove.forEach((k) => localStorage.removeItem(k));
   } catch {}
 }
+
+export type GuidedTourPhase = 'none' | 'gacha_prompt' | 'gacha_pull' | 'lobby_tour';
 
 interface GameStoreState {
   view: ActiveView;
@@ -155,6 +159,7 @@ interface GameStoreState {
   navigatorId: 'lyra' | 'kael';
   overclockChipReady: boolean;
   pendingLobbyTour: boolean;
+  guidedTourPhase: GuidedTourPhase;
 
   activeRun: RogueliteRunState | null;
   activeLaunch: ActiveMissionLaunch | null;
@@ -163,6 +168,7 @@ interface GameStoreState {
   // Actions
   setView: (view: ActiveView) => void;
   setDemoLevelGroup: (lvl: LevelGroup) => void;
+  setGuidedTourPhase: (phase: GuidedTourPhase) => void;
   startLobbyTour: () => void;
   dismissLobbyTour: () => void;
   showToast: (text: string, isError?: boolean) => void;
@@ -241,14 +247,20 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   navigatorId: loadLocal<'lyra' | 'kael'>('noah2_nav', 'lyra'),
   overclockChipReady: false,
   pendingLobbyTour: false,
+  guidedTourPhase: 'none',
 
   activeRun: null,
   activeLaunch: null,
   toast: null,
 
   setView: (view) => set({ view }),
-  startLobbyTour: () => set({ pendingLobbyTour: true }),
-  dismissLobbyTour: () => set({ pendingLobbyTour: false }),
+  setGuidedTourPhase: (phase) =>
+    set({
+      guidedTourPhase: phase,
+      pendingLobbyTour: phase === 'gacha_prompt' || phase === 'lobby_tour',
+    }),
+  startLobbyTour: () => set({ guidedTourPhase: 'lobby_tour', pendingLobbyTour: true }),
+  dismissLobbyTour: () => set({ guidedTourPhase: 'none', pendingLobbyTour: false }),
 
   setDemoLevelGroup: (lvl) => {
     const pack = getDemoPack(lvl);
@@ -370,6 +382,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       activeLaunch: null,
       overclockChipReady: false,
       pendingLobbyTour: false,
+      guidedTourPhase: 'none',
       vouchers: [],
       view: 'onboarding',
     });
@@ -382,7 +395,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         const curInv = get().inventory;
         const onlyLegacyDemo = curInv.every((o) => o.cardId.startsWith('DEMO_'));
         if (onlyLegacyDemo) {
-          const starter = livePool.slice(0, 4);
+          const starter = pickStarterSquadFromPool(livePool);
           saveLocal('noah3_guest_inv_GUEST_DEMO', starter);
           const nextSquad: SquadPresets = {
             activeIndex: 1,
@@ -414,23 +427,31 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     if (!u) return;
     const wasAlreadyDone = Boolean(u.tutorialCompleted);
     saveLocal(`noah3_tutorial_done_${u.studentId}`, true);
-    // 剛完成 3.0 導覽即標記已看過 3.0 更新公告，徹底消除「完訓後又再彈一次介紹」的疲勞！
+    // 剛完成 3.0 導覽即標記本次唔自動彈更新公告與每日簽到，避免打斷「強制首抽 ➔ 艦橋導覽 ➔ 首戰出擊」完整教學流程！
     markUpdateNoticeSeen(u.studentId);
+    markDailyCheckInSeen(u.studentId);
 
     if (u.isGuest) {
       const reward = wasAlreadyDone ? 0 : 150;
+      const nextCoins = u.coins + reward;
+      const nextPhase: GuidedTourPhase = wasAlreadyDone
+        ? 'none'
+        : nextCoins >= 100
+        ? 'gacha_prompt'
+        : 'lobby_tour';
       set({
         user: {
           ...u,
           tutorialCompleted: true,
-          coins: u.coins + reward,
+          coins: nextCoins,
         },
-        pendingLobbyTour: !wasAlreadyDone,
+        guidedTourPhase: nextPhase,
+        pendingLobbyTour: nextPhase !== 'none',
         view: 'lobby',
       });
       get().showToast(
         reward > 0
-          ? '🎉 完成 3.0 實戰演練！獲得 +150 CR，帶你去艦橋第一抽！'
+          ? '🎉 完成實戰演練！獲贈 +150 CR，先跟我去招募你嘅第一位新幹員！'
           : '⚓ 重溫導覽完成，歡迎返回艦橋！'
       );
       return;
@@ -441,6 +462,11 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       res.coins !== undefined
         ? res.coins
         : u.coins + (!wasAlreadyDone && res.rewardCoins ? res.rewardCoins : 0);
+    const nextPhase: GuidedTourPhase = wasAlreadyDone
+      ? 'none'
+      : nextCoins >= 100
+      ? 'gacha_prompt'
+      : 'lobby_tour';
 
     set({
       user: {
@@ -448,12 +474,13 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         tutorialCompleted: true,
         coins: nextCoins,
       },
-      pendingLobbyTour: !wasAlreadyDone,
+      guidedTourPhase: nextPhase,
+      pendingLobbyTour: nextPhase !== 'none',
       view: 'lobby',
     });
 
     if (res.success && !res.alreadyCompleted && (res.rewardCoins || 0) > 0) {
-      get().showToast(`🎉 已記錄完成 3.0 導覽！獲得 +${res.rewardCoins} CR，帶你認識艦橋！`);
+      get().showToast(`🎉 已記錄完成導覽！獲得 +${res.rewardCoins} CR，先體驗你嘅第一次幹員招募！`);
     } else if (res.alreadyCompleted || wasAlreadyDone) {
       get().showToast('⚓ 重溫導覽完成，歡迎返回艦橋！');
     } else {
@@ -472,6 +499,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       activeLaunch: null,
       activeRun: null,
       pendingLobbyTour: false,
+      guidedTourPhase: 'none',
     });
   },
 

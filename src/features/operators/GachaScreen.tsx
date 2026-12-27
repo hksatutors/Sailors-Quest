@@ -32,13 +32,17 @@ export const GachaScreen: React.FC = () => {
     user,
     allOperators,
     inventory,
+    guidedTourPhase,
     setView,
+    setGuidedTourPhase,
     setCoinsExact,
     updateCoinsAndExp,
     applyPulledOperators,
     refreshAllData,
     showToast,
   } = useGameStore();
+
+  const isGuidedGacha = guidedTourPhase === 'gacha_pull';
 
   const [stage, setStage] = useState<'banner' | 'warp' | 'reveal'>('banner');
   const [pulling, setPulling] = useState(false);
@@ -256,21 +260,49 @@ export const GachaScreen: React.FC = () => {
       <header className="relative z-30 shrink-0 px-4 py-3 safe-top border-b border-amber-400/25 bg-black/70 backdrop-blur-md flex items-center justify-between">
         <button
           onClick={() => {
+            if (isGuidedGacha && !allRevealed) {
+              haptics.warning();
+              audioEngine.playSfx('wrong');
+              showToast('✨ 新手任務：請先完成一次招募並翻開幹員卡，再返艦橋認識主介面！', true);
+              return;
+            }
             clearTimers();
             audioEngine.unduckBgm();
+            if (isGuidedGacha) {
+              setGuidedTourPhase('lobby_tour');
+            }
             setView('lobby');
           }}
-          className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-300 hover:text-cyan-300"
+          className={`inline-flex items-center gap-1.5 text-xs font-bold ${
+            isGuidedGacha && !allRevealed
+              ? 'text-slate-500 cursor-not-allowed'
+              : 'text-slate-300 hover:text-cyan-300'
+          }`}
         >
-          <ArrowLeft className="w-4 h-4" /> 返回艦橋
+          <ArrowLeft className="w-4 h-4 shrink-0" /> {isGuidedGacha && !allRevealed ? '首抽任務中' : '返回艦橋'}
         </button>
-        <div className="font-display text-xs font-black tracking-[0.2em] text-amber-300">
-          RECRUITMENT TERMINAL
+        <div className="font-display text-[11px] sm:text-xs font-black tracking-[0.14em] sm:tracking-[0.2em] text-amber-300 truncate">
+          {isGuidedGacha ? 'FIRST RECRUIT' : 'RECRUITMENT TERMINAL'}
         </div>
         <div className="font-display text-xs font-black text-amber-300">
           CR <RollingNumber value={user?.coins || 0} />
         </div>
       </header>
+
+      {/* 🎯 新手強制招募引導橫幅 */}
+      {isGuidedGacha && (
+        <div className="relative z-30 shrink-0 bg-gradient-to-r from-amber-500/25 via-orange-500/20 to-cyan-500/20 border-b border-amber-400/60 px-4 py-2 text-center">
+          <div className="font-tech text-[10px] font-black text-amber-200 tracking-wider">
+            {stage === 'banner'
+              ? '🎯 新手必修 (1/2)：點擊下方【單次加密招募 100 CR】或【十連招募】召喚你嘅新幹員！'
+              : stage === 'warp'
+              ? '✨ 躍遷中！點擊畫面或稍候進入 3D 神秘翻牌階段！'
+              : !allRevealed
+              ? '🃏 新手必修 (2/2)：點擊暗牌逐張翻開（或按「順序翻牌／全開」）揭曉所有幹員！'
+              : '🎉 招募儀式大成功！按下方金色按鈕返回艦橋，即刻帶你認識主介面並出擊第一關！'}
+          </div>
+        </div>
+      )}
 
       <main className="relative z-20 flex-1 min-h-0 overflow-y-auto px-4 py-4 max-w-xl w-full mx-auto pb-12 flex flex-col">
         <AnimatePresence mode="wait">
@@ -593,24 +625,39 @@ export const GachaScreen: React.FC = () => {
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2.5">
+                  {isGuidedGacha ? (
                     <button
+                      type="button"
                       onClick={() => {
-                        setPulledCards([]);
-                        setFlippedIndices([]);
-                        setStage('banner');
+                        haptics.critical();
+                        audioEngine.playSfx('clear');
+                        setGuidedTourPhase('lobby_tour');
+                        setView('lobby');
                       }}
-                      className="clip-chamfer-sm bg-cyan-400 py-3 font-display text-xs font-black text-slate-950"
+                      className="clip-chamfer-sm w-full bg-gradient-to-r from-amber-400 via-yellow-300 to-orange-400 py-3.5 font-display text-xs font-black tracking-wider text-slate-950 shadow-[0_0_24px_rgba(251,191,36,0.5)] animate-pulse"
                     >
-                      繼續招募
+                      ✨ 招募完成！返回艦橋認識主介面 ➔
                     </button>
-                    <button
-                      onClick={() => setView('operators')}
-                      className="border border-amber-400 bg-amber-400/15 py-3 text-xs font-black text-amber-200"
-                    >
-                      前往小隊＆看板設定 ➔
-                    </button>
-                  </div>
+                  ) : (
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <button
+                        onClick={() => {
+                          setPulledCards([]);
+                          setFlippedIndices([]);
+                          setStage('banner');
+                        }}
+                        className="clip-chamfer-sm bg-cyan-400 py-3 font-display text-xs font-black text-slate-950"
+                      >
+                        繼續招募
+                      </button>
+                      <button
+                        onClick={() => setView('operators')}
+                        className="border border-amber-400 bg-amber-400/15 py-3 text-xs font-black text-amber-200"
+                      >
+                        前往小隊＆看板設定 ➔
+                      </button>
+                    </div>
+                  )}
                 </motion.div>
               )}
             </motion.div>

@@ -66,6 +66,7 @@ export const LobbyScreen: React.FC = () => {
     silentCommuteMode,
     navigatorId,
     pendingLobbyTour,
+    guidedTourPhase,
     setView,
     startLobbyTour,
     dismissLobbyTour,
@@ -101,11 +102,11 @@ export const LobbyScreen: React.FC = () => {
     setNavQuote(NAVIGATORS[navigatorId].quotes[0]);
   }, [navigatorId]);
 
-  // 避免四連彈窗疲勞：剛完成導覽時優先進行「真實艦橋聚光燈導覽」，唔疊加公告／簽到！
+  // 避免四連彈窗疲勞：整個新手引導（首抽 ➔ 艦橋導覽 ➔ 首戰）期間絕不自動彈出公告／每日簽到打斷教學！
   useEffect(() => {
     if (!user) return;
     getCurrentPushSubscription().then((sub) => setPushSubscribed(Boolean(sub)));
-    if (pendingLobbyTour) return;
+    if (pendingLobbyTour || guidedTourPhase !== 'none') return;
     if (shouldShowUpdateNotice(user.studentId)) {
       const t = setTimeout(() => setShowUpdateNotice(true), 350);
       return () => clearTimeout(t);
@@ -114,7 +115,7 @@ export const LobbyScreen: React.FC = () => {
       const t = setTimeout(() => setShowDailyCheckIn(true), 450);
       return () => clearTimeout(t);
     }
-  }, [user?.studentId, pendingLobbyTour]);
+  }, [user?.studentId, pendingLobbyTour, guidedTourPhase]);
 
   if (!user) return null;
 
@@ -226,10 +227,11 @@ export const LobbyScreen: React.FC = () => {
       <div className="fixed inset-0 hud-grid-overlay pointer-events-none" />
       <AmbientLightMotes tone="cyan" />
       <LobbySpotlightTour
-        open={pendingLobbyTour}
+        open={pendingLobbyTour && (guidedTourPhase === 'gacha_prompt' || guidedTourPhase === 'lobby_tour')}
         onClose={() => {
           dismissLobbyTour();
         }}
+        onLaunchFirstMission={handleQuickDailyShift}
       />
       <UpdateNoticeModal
         open={showUpdateNotice}
@@ -684,7 +686,7 @@ export const LobbyScreen: React.FC = () => {
       <nav className="relative z-30 shrink-0 border-t border-cyan-400/20 bg-[#040a14]/95 backdrop-blur-xl px-2 py-2 safe-bottom">
         <div className="max-w-3xl mx-auto grid grid-cols-6 gap-1">
           {[
-            { id: 'operators' as const, label: '幹員編成', icon: Users },
+            { id: 'operators' as const, label: '幹員編成', icon: Users, tour: 'nav-operators' },
             { id: 'gacha' as const, label: '招募終端', icon: Sparkles, tour: 'nav-gacha', badge: canTenPull ? '10x' : canSinglePull ? '●' : undefined },
             { id: 'archive' as const, label: '急救圖鑑', icon: BookOpen },
             { id: 'achievements' as const, label: '勳章分享', icon: Award },

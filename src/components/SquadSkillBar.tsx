@@ -1,12 +1,13 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Crown, Shield, Sparkles, Zap } from 'lucide-react';
+import { Crown, Shield, Sparkles, X, Zap } from 'lucide-react';
 import { FACTION_META, getOperatorDisplayUrl, OP_PLACEHOLDER } from '../config/assets';
 import {
   resolveOperatorKit,
   type ActiveSkillMeta,
   type ComputedSquadBuffs,
 } from '../config/operatorSkills';
+import { useGameStore } from '../stores/useGameStore';
 import type { Operator } from '../types/game';
 
 export interface SkillCutInState {
@@ -15,10 +16,25 @@ export interface SkillCutInState {
   effectLog: string;
 }
 
+function hasSeenSpSkillHint(studentId: string): boolean {
+  try {
+    return localStorage.getItem(`noah3_sp_hint_seen_${studentId}`) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function markSpSkillHintSeen(studentId: string) {
+  try {
+    localStorage.setItem(`noah3_sp_hint_seen_${studentId}`, '1');
+  } catch {}
+}
+
 /**
  * ⚔️ 3.0 實戰小隊技能條 ＋ 《明日方舟》式全屏半身大招 Cut-in 橫幅
  * - 超緊湊單排高度（~54px），專為手機直屏優化，絕不遮擋主舞台！
  * - SSR 顯示「👑 隊長光環＋主動＋被動」、SR 顯示常駐「🔮 被動生效中」、R 顯示快充「⚡ 主動技」！
+ * - 新手首次滿 SP 時自動浮現輕量氣泡提示，引導點選發光幹員施放主動技（施放即自動收起並記錄）！
  */
 export const SquadSkillBar: React.FC<{
   squad: Operator[];
@@ -29,7 +45,23 @@ export const SquadSkillBar: React.FC<{
   disabled?: boolean;
   onCastSkill: (op: Operator, skill: ActiveSkillMeta) => void;
 }> = ({ squad, squadSp, buffs, shields, overdriveNext, disabled = false, onCastSkill }) => {
+  const studentId = useGameStore((s) => s.user?.studentId || 'GUEST_DEMO');
+  const [hintDismissed, setHintDismissed] = useState(() => hasSeenSpSkillHint(studentId));
+
   if (!squad || squad.length === 0) return null;
+
+  const firstReadyOp = !disabled
+    ? squad.slice(0, 5).find((op) => {
+        const kit = resolveOperatorKit(op);
+        return Boolean(kit.active) && (squadSp[op.cardId] || 0) >= (kit.effectiveCost || 2);
+      }) || null
+    : null;
+  const showSpHint = Boolean(firstReadyOp) && !hintDismissed;
+
+  const dismissSpHint = () => {
+    markSpSkillHintSeen(studentId);
+    setHintDismissed(true);
+  };
 
   return (
     <div className="relative z-20 px-3 pt-1 pb-1.5 max-w-2xl w-full mx-auto">
@@ -92,7 +124,10 @@ export const SquadSkillBar: React.FC<{
                 type="button"
                 disabled={!ready}
                 onClick={() => {
-                  if (ready && kit.active) onCastSkill(op, kit.active);
+                  if (ready && kit.active) {
+                    dismissSpHint();
+                    onCastSkill(op, kit.active);
+                  }
                 }}
                 title={
                   kit.active
@@ -157,6 +192,33 @@ export const SquadSkillBar: React.FC<{
           })}
         </div>
       </div>
+
+      {/* 💡 新手首次 SP 充能滿額教學提示條（點技能或按 ✕ 即收起） */}
+      <AnimatePresence>
+        {showSpHint && firstReadyOp && (
+          <motion.div
+            initial={{ opacity: 0, y: -6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            className="mt-1 bg-gradient-to-r from-amber-500/25 via-amber-400/20 to-cyan-500/20 border border-amber-400/80 px-2.5 py-1.5 flex items-center justify-between gap-2 shadow-[0_0_18px_rgba(251,191,36,0.3)]"
+          >
+            <div className="flex items-center gap-1.5 text-[11px] font-bold text-amber-100 leading-snug">
+              <Zap className="w-3.5 h-3.5 text-amber-300 shrink-0 animate-bounce" />
+              <span>
+                SP 已滿！點上方發光嘅 <strong className="text-amber-300">「⚡發動」</strong> 幹員頭像即時放技能（零扣分助破關）！
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={dismissSpHint}
+              className="text-amber-200/80 hover:text-white p-0.5 shrink-0"
+              aria-label="關閉技能提示"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 };

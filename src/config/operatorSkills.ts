@@ -509,3 +509,52 @@ export function computeSquadBuffs(squad: Operator[], mode: SubjectMode): Compute
     activePassiveLabels,
   };
 }
+
+/**
+ * 🚀 黃金新手起步小隊（方案 A：1 SR ＋ 3 R，橫跨四大勢力・保留抽 SSR 驚喜！）
+ * - OP_SR_05【匿蹤客】傑克 (Guild / SR)：被動「駭客後門」開局全隊 +1 SP ➔ 第 1 題即能放技教學！
+ * - OP_R_02 【宇宙少女】璐璐 (URC / R)：1 SP 主動「EMP 脈衝」（清除錯誤干擾）
+ * - OP_R_06 【司書學徒】雪莉 (Scribes / R)：1 SP 主動「字根探針」（詞源與語境線索）
+ * - OP_R_16 【勞碌社員】仁 (Prometheus / R)：1 SP 主動「全息錨定」（容錯護盾＋回血）
+ */
+export const STARTER_SQUAD_CARD_IDS = ['OP_SR_05', 'OP_R_02', 'OP_R_06', 'OP_R_16'] as const;
+
+export function pickStarterSquadFromPool(pool: Operator[]): Operator[] {
+  if (!pool || pool.length === 0) return [];
+  const picked: Operator[] = [];
+  for (const id of STARTER_SQUAD_CARD_IDS) {
+    const found = pool.find((o) => o.cardId === id);
+    if (found) picked.push({ ...found });
+  }
+  if (picked.length >= 4) return picked;
+
+  const usedIds = new Set(picked.map((o) => o.cardId));
+  const usedFactions = new Set(picked.map((o) => o.factionKey));
+  if (!picked.some((o) => o.rarity === 'SR')) {
+    const sr = pool.find((o) => o.rarity === 'SR' && !usedIds.has(o.cardId));
+    if (sr) {
+      picked.unshift({ ...sr });
+      usedIds.add(sr.cardId);
+      usedFactions.add(sr.factionKey);
+    }
+  }
+  const allFactions: FactionKey[] = ['URC', 'Scribes', 'Guild', 'Prometheus'];
+  for (const fac of allFactions) {
+    if (picked.length >= 4) break;
+    if (usedFactions.has(fac)) continue;
+    const rOp = pool.find((o) => o.rarity === 'R' && o.factionKey === fac && !usedIds.has(o.cardId));
+    if (rOp) {
+      picked.push({ ...rOp });
+      usedIds.add(rOp.cardId);
+      usedFactions.add(fac);
+    }
+  }
+  for (const op of pool) {
+    if (picked.length >= 4) break;
+    if (op.rarity !== 'SSR' && !usedIds.has(op.cardId)) {
+      picked.push({ ...op });
+      usedIds.add(op.cardId);
+    }
+  }
+  return picked.length > 0 ? picked : pool.slice(0, 4).map((o) => ({ ...o }));
+}
