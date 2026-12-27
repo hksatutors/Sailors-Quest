@@ -506,7 +506,16 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   },
 
   launchMission: (launch) => {
-    set({ activeLaunch: launch, view: 'command_desk' });
+    let nextLaunch = launch;
+    if (get().overclockChipReady) {
+      get().consumeOverclockChip();
+      nextLaunch = {
+        ...launch,
+        startWithExtraSp: (launch.startWithExtraSp || 0) + 2,
+      };
+      get().showToast('⚡ 開局全隊滿載晶片啟動：全體幹員開局 +2 SP！');
+    }
+    set({ activeLaunch: nextLaunch, view: 'command_desk' });
   },
 
   // === Roguelite Run Engine ===

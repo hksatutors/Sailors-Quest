@@ -143,7 +143,13 @@ export const RadioOpsScreen: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [user?.studentId, user?.isGuest, activeLaunch?.moduleFilter, effectiveLevel, pack.radio]);
+  }, [user?.studentId, user?.isGuest, activeLaunch?.moduleFilter, effectiveLevel, pack.radio, chainCount]);
+
+  useEffect(() => {
+    return () => {
+      audioEngine.stopVoice();
+    };
+  }, []);
 
   // Drag state
   const [draggingCard, setDraggingCard] = useState<RadioWordCard | null>(null);
@@ -242,13 +248,25 @@ export const RadioOpsScreen: React.FC = () => {
   };
 
   const triggerChainNext = () => {
+    audioEngine.stopVoice();
     audioEngine.playSfx('boss_alarm');
     attemptResultsRef.current.clear();
     setPhase('intel');
     setWaveIdx(0);
     setClearedChannels([]);
     setCombo(0);
+    setCorrectHits(0);
     setPeakCombo(0);
+    setHp((isSP ? 4 : 3) + squadBuffs.bonusHp);
+    setShields((activeLaunch?.startWithShield ? 1 : 0) + squadBuffs.startShields);
+    const resetSp: Record<string, number> = {};
+    squad.forEach((op) => {
+      resetSp[op.cardId] = squadBuffs.startSp;
+    });
+    setSquadSp(resetSp);
+    setOverdriveNext(false);
+    setPrunedWords([]);
+    setSkillIntel(null);
     setEarnedCoins(0);
     setEarnedExp(0);
     setWrongNotes([]);
@@ -655,7 +673,13 @@ export const RadioOpsScreen: React.FC = () => {
                     ref={(el) => {
                       dropZoneRefs.current[call.id] = el;
                     }}
-                    onClick={() => !done && setActiveBossChannelId(call.id)}
+                    onClick={() => {
+                      if (!done) {
+                        setActiveBossChannelId(call.id);
+                        setPrunedWords([]);
+                        setSkillIntel(null);
+                      }
+                    }}
                     className={`relative overflow-hidden border-l-4 p-3 flex items-center gap-3 backdrop-blur-md transition cursor-pointer ${
                       done
                         ? 'border-emerald-400 bg-emerald-950/35 opacity-55'

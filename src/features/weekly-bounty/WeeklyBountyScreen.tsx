@@ -54,6 +54,7 @@ export const WeeklyBountyScreen: React.FC = () => {
   const [pickedEvidenceWord, setPickedEvidenceWord] = useState<string | null>(null);
   const [objectionFlash, setObjectionFlash] = useState(false);
   const [culpritExposed, setCulpritExposed] = useState(false);
+  const [submittingCase, setSubmittingCase] = useState(false);
   const [mistakes, setMistakes] = useState(0);
 
   const [urcHintOn, setUrcHintOn] = useState(false);
@@ -128,6 +129,7 @@ export const WeeklyBountyScreen: React.FC = () => {
   };
 
   const handleObjection = async () => {
+    if (submittingCase || culpritExposed) return;
     if (!pickedLineId || !pickedEvidenceWord) {
       showToast('請先點選矛盾證詞句，再揀選對應證物卡', true);
       return;
@@ -146,6 +148,8 @@ export const WeeklyBountyScreen: React.FC = () => {
       return;
     }
 
+    setSubmittingCase(true);
+    audioEngine.stopVoice();
     haptics.critical();
     audioEngine.playSfx('hit_critical');
     setObjectionFlash(true);
@@ -158,31 +162,46 @@ export const WeeklyBountyScreen: React.FC = () => {
     const exp = caseData.rewardExp;
 
     if (user) {
-      const res = await apiClient.submitWeeklyBounty({
-        studentId: user.studentId,
-        studentName: user.name,
-        bountyId: caseData.caseId,
-        score: 4,
-        totalTasks: 4,
-        shieldForgiven: prometheusShield ? 1 : 0,
-        baseRewardCoins: coins,
-        baseRewardExp: exp,
-        isGuest: Boolean(user.isGuest),
-      });
-      if (res.classCoop) setCoop(res.classCoop);
-      updateCoinsAndExp(res.earnedCoins || coins, res.earnedExp || exp);
-      setEarnedReward({ coins: res.earnedCoins || coins, exp: res.earnedExp || exp });
-      recordMissionCompletion({ accuracy: acc, bountyCleared: true });
-      if (user.isGuest) {
-        try {
-          localStorage.setItem(`noah3_weekly_done_${user.studentId}_${weekKey || caseData.weekKey}`, 'true');
-        } catch {}
+      try {
+        const res = await apiClient.submitWeeklyBounty({
+          studentId: user.studentId,
+          studentName: user.name,
+          bountyId: caseData.caseId,
+          score: 4,
+          totalTasks: 4,
+          shieldForgiven: prometheusShield ? 1 : 0,
+          baseRewardCoins: coins,
+          baseRewardExp: exp,
+          isGuest: Boolean(user.isGuest),
+        });
+        if (!res.success && !user.isGuest) {
+          showToast(res.message || '本週懸賞已完成，無需重複領獎', true);
+          setCompleted(true);
+          setAct(4);
+          setSubmittingCase(false);
+          return;
+        }
+        if (res.classCoop) setCoop(res.classCoop);
+        updateCoinsAndExp(res.earnedCoins || coins, res.earnedExp || exp);
+        setEarnedReward({ coins: res.earnedCoins || coins, exp: res.earnedExp || exp });
+        recordMissionCompletion({ accuracy: acc, bountyCleared: true });
+        if (user.isGuest) {
+          try {
+            localStorage.setItem(`noah3_weekly_done_${user.studentId}_${weekKey || caseData.weekKey}`, 'true');
+          } catch {}
+        }
+      } catch {
+        showToast('連線異常，請稍後再試以保障本週獎勵結算', true);
+        setCulpritExposed(false);
+        setSubmittingCase(false);
+        return;
       }
     }
     setTimeout(() => {
       audioEngine.playSfx('clear');
       setCompleted(true);
       setAct(4);
+      setSubmittingCase(false);
     }, 1350);
   };
 

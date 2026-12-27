@@ -1120,10 +1120,11 @@ export const apiClient = {
     });
   },
 
-  async adminAuditListeningAudio(adminPin: string): Promise<ListeningAudioAuditResult> {
+  async adminAuditListeningAudio(adminPin: string, includeLegacy = false): Promise<ListeningAudioAuditResult> {
     return postGas<ListeningAudioAuditResult>({
       action: 'adminAuditListeningAudio',
       adminPin,
+      includeLegacy,
     });
   },
 

@@ -108,7 +108,7 @@ export const NeuralLoungeScreen: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [user?.studentId, user?.isGuest, activeLaunch?.moduleFilter, effectiveLevel, pack.lounge]);
+  }, [user?.studentId, user?.isGuest, activeLaunch?.moduleFilter, effectiveLevel, pack.lounge, chainCount]);
 
   const [phase, setPhase] = useState<'bar' | 'finisher' | 'summary'>('bar');
   // 取消阻斷式教學彈窗，改用關卡內 iOS 點擊播音提示＋推杯手勢指引（頂部 ? 掣隨時可開手冊）
@@ -408,11 +408,24 @@ export const NeuralLoungeScreen: React.FC = () => {
   };
 
   const triggerChainNext = () => {
+    audioEngine.stopVoice();
     audioEngine.playSfx('boss_alarm');
     attemptResultsRef.current = [];
     setPhase('bar');
     setIdx(0);
     setCombo(0);
+    setCorrectHits(0);
+    setHp((isSP ? 4 : 3) + squadBuffs.bonusHp);
+    setShields((activeLaunch?.startWithShield ? 1 : 0) + squadBuffs.startShields);
+    const resetSp: Record<string, number> = {};
+    squad.forEach((op) => {
+      resetSp[op.cardId] = squadBuffs.startSp;
+    });
+    setSquadSp(resetSp);
+    setOverdriveNext(false);
+    setFreeSubThisOrder(false);
+    setSkillIntel(null);
+    setAudioSource(null);
     setEarnedCoins(0);
     setEarnedExp(0);
     setPerfectCount(0);

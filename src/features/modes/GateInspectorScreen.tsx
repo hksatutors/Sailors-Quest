@@ -100,7 +100,7 @@ export const GateInspectorScreen: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [user?.studentId, user?.isGuest, activeLaunch?.moduleFilter, effectiveLevel, pack.gate]);
+  }, [user?.studentId, user?.isGuest, activeLaunch?.moduleFilter, effectiveLevel, pack.gate, chainCount]);
 
   const [phase, setPhase] = useState<'inspect' | 'lever' | 'finisher' | 'summary'>('inspect');
   // 取消入關阻斷式教學框，改用關卡內零干擾紅筆提示條（頂部 ? 掣隨時可打開完整手冊）
@@ -153,6 +153,36 @@ export const GateInspectorScreen: React.FC = () => {
 
   const cleanWord = (w: string) => w.replace(/^[^a-zA-Z0-9']+|[^a-zA-Z0-9']+$/g, '').toLowerCase();
 
+const matchesFlawWord = (picked: string, flawWord?: string): boolean => {
+  if (!picked || !flawWord) return false;
+  const p = cleanWord(picked);
+  const f = cleanWord(flawWord);
+  if (!p || !f) return false;
+  if (p === f) return true;
+  // 兼容 AI 生成嘅雙字破綻（例如 "more taller" / "did went" / "was been"）
+  const tokens = flawWord
+    .split(/\s+/)
+    .map(cleanWord)
+    .filter((t) => t.length >= 2);
+  return tokens.includes(p);
+};
+
+const findFlawWordIndex = (wordsArr: string[], flawWord?: string): number => {
+  if (!flawWord) return -1;
+  const f = cleanWord(flawWord);
+  const exact = wordsArr.findIndex((w) => cleanWord(w) === f);
+  if (exact >= 0) return exact;
+  const tokens = flawWord
+    .split(/\s+/)
+    .map(cleanWord)
+    .filter((t) => t.length >= 2);
+  for (const tk of tokens) {
+    const idx = wordsArr.findIndex((w) => cleanWord(w) === tk);
+    if (idx >= 0) return idx;
+  }
+  return -1;
+};
+
   const findWordAt = (clientX: number, clientY: number): number | null => {
     for (let i = 0; i < wordRefs.current.length; i++) {
       const el = wordRefs.current[i];
@@ -176,8 +206,8 @@ export const GateInspectorScreen: React.FC = () => {
 
     const exactFlawTagged =
       currentCase.isImpostor &&
-      currentCase.flawWord &&
-      cleanWord(pickedWord) === cleanWord(currentCase.flawWord);
+      Boolean(currentCase.flawWord) &&
+      matchesFlawWord(pickedWord, currentCase.flawWord);
 
     setVerdictStamp(decision === 'CAPTURE' ? 'CAPTURED' : 'APPROVED');
 
@@ -338,7 +368,7 @@ export const GateInspectorScreen: React.FC = () => {
 
     const flawIndex =
       currentCase.isImpostor && currentCase.flawWord
-        ? words.findIndex((w) => cleanWord(w) === cleanWord(currentCase.flawWord!))
+        ? findFlawWordIndex(words, currentCase.flawWord)
         : -1;
 
     let effectLog = skill.descZh;
@@ -428,6 +458,17 @@ export const GateInspectorScreen: React.FC = () => {
     setPhase('inspect');
     setIdx(0);
     setCombo(0);
+    setCorrectHits(0);
+    setHp((isSP ? 4 : 3) + squadBuffs.bonusHp);
+    setShields((activeLaunch?.startWithShield ? 1 : 0) + squadBuffs.startShields);
+    const resetSp: Record<string, number> = {};
+    squad.forEach((op) => {
+      resetSp[op.cardId] = squadBuffs.startSp;
+    });
+    setSquadSp(resetSp);
+    setOverdriveNext(false);
+    setFlawZoneIndices([]);
+    setSkillIntel(null);
     setEarnedCoins(0);
     setEarnedExp(0);
     setCaughtCount(0);

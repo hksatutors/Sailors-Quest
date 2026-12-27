@@ -226,6 +226,7 @@ export const TeacherConsoleScreen: React.FC = () => {
   const [audioAuditError, setAudioAuditError] = useState<string>('');
   const [auditingAudio, setAuditingAudio] = useState(false);
   const [audioSheetFilter, setAudioSheetFilter] = useState<'ALL' | 'Lounge_Orders' | 'Listening_Pool' | 'Weekly_Cases'>('ALL');
+  const [includeLegacyListening, setIncludeLegacyListening] = useState(false);
   const [backfillingAudio, setBackfillingAudio] = useState(false);
   const [demoAudioAudit, setDemoAudioAudit] = useState<DemoAudioAuditResult | null>(null);
   const [demoAudioError, setDemoAudioError] = useState<string>('');
@@ -360,43 +361,51 @@ export const TeacherConsoleScreen: React.FC = () => {
     if (res.success) await loadLiveOverview(adminPin);
   };
 
-  const handleAuditListeningAudio = async () => {
+  const handleAuditListeningAudio = async (overrideLegacy?: boolean) => {
+    const useLegacy = typeof overrideLegacy === 'boolean' ? overrideLegacy : includeLegacyListening;
     setAuditingAudio(true);
     setAudioAuditError('');
     if (isDemo) {
       setTimeout(() => {
+        const baseSummary: ListeningAudioAuditResult['summary'] = [
+          { sheetName: 'Lounge_Orders', displayName: '3.0 深夜調配室 (Lounge_Orders)', total: 10, r2Ok: 8, driveOnly: 0, missing: 2 },
+          { sheetName: 'Weekly_Cases', displayName: '每週重案組口供 (Weekly_Cases)', total: 2, r2Ok: 1, driveOnly: 0, missing: 1 },
+        ];
+        const baseMissing: ListeningAudioAuditResult['missingItems'] = [
+          { sheetName: 'Lounge_Orders', rowIndex: 9, id: 'LNG_JS_G_4102_0', level: 'JS', module: 'UNIT_Smart_City_JS', label: '戰術官・凱爾 (Self-Correction)', status: 'MISSING', hasDialogue: true },
+          { sheetName: 'Lounge_Orders', rowIndex: 10, id: 'LNG_HS_V_4102_1', level: 'HS', module: 'UNIT_AI_Ethics_HS', label: '神秘評審 (Sarcastic Tone)', status: 'MISSING', hasDialogue: true },
+          { sheetName: 'Weekly_Cases', rowIndex: 3, id: 'CASE_2026W51_JS_02', level: 'JS', module: 'CASE_Cyber_JS', label: '重案：通訊室失竊案', status: 'MISSING', hasDialogue: true },
+        ];
+        if (useLegacy) {
+          baseSummary.push({ sheetName: 'Listening_Pool', displayName: '舊聆聽題庫 (Listening_Pool)', total: 6, r2Ok: 5, driveOnly: 1, missing: 0 });
+          baseMissing.push({ sheetName: 'Listening_Pool', rowIndex: 5, id: 'L0005', level: 'Basic', module: 'L_Travel_JS', label: 'What time does the shuttle depart?', status: 'DRIVE_ONLY', hasDialogue: true });
+        }
         setAudioAudit({
           success: true,
           r2Configured: true,
-          totalR2Ok: 14,
-          totalDriveOnly: 1,
+          totalR2Ok: useLegacy ? 14 : 9,
+          totalDriveOnly: useLegacy ? 1 : 0,
           totalMissing: 3,
-          summary: [
-            { sheetName: 'Lounge_Orders', displayName: '3.0 深夜調配室 (Lounge_Orders)', total: 10, r2Ok: 8, driveOnly: 0, missing: 2 },
-            { sheetName: 'Listening_Pool', displayName: '舊聆聽題庫 (Listening_Pool)', total: 6, r2Ok: 5, driveOnly: 1, missing: 0 },
-            { sheetName: 'Weekly_Cases', displayName: '每週重案組口供 (Weekly_Cases)', total: 2, r2Ok: 1, driveOnly: 0, missing: 1 },
-          ],
-          missingItems: [
-            { sheetName: 'Lounge_Orders', rowIndex: 9, id: 'LNG_JS_G_4102_0', level: 'JS', module: 'UNIT_Smart_City_JS', label: '戰術官・凱爾 (Self-Correction)', status: 'MISSING', hasDialogue: true },
-            { sheetName: 'Lounge_Orders', rowIndex: 10, id: 'LNG_HS_V_4102_1', level: 'HS', module: 'UNIT_AI_Ethics_HS', label: '神秘評審 (Sarcastic Tone)', status: 'MISSING', hasDialogue: true },
-            { sheetName: 'Listening_Pool', rowIndex: 5, id: 'L0005', level: 'Basic', module: 'L_Travel_JS', label: 'What time does the shuttle depart?', status: 'DRIVE_ONLY', hasDialogue: true },
-            { sheetName: 'Weekly_Cases', rowIndex: 3, id: 'CASE_2026W51_JS_02', level: 'JS', module: 'CASE_Cyber_JS', label: '重案：通訊室失竊案', status: 'MISSING', hasDialogue: true },
-          ],
+          summary: baseSummary,
+          missingItems: baseMissing,
         });
         setAuditingAudio(false);
-        showToast('[示範] 已完成全庫聆聽音檔掃描：發現 4 筆缺失或未上 R2');
+        showToast(`[示範] 已完成 3.0 聆聽音檔掃描：發現 ${baseMissing.length} 筆待補`);
       }, 450);
       return;
     }
     try {
-      const res = await apiClient.adminAuditListeningAudio(adminPin);
+      const res = await apiClient.adminAuditListeningAudio(adminPin, useLegacy);
       if (res.success) {
         setAudioAudit(res);
+        if (!useLegacy && audioSheetFilter === 'Listening_Pool') {
+          setAudioSheetFilter('ALL');
+        }
         const needCount = (res.totalMissing || 0) + (res.totalDriveOnly || 0);
         showToast(
           needCount > 0
-            ? `🔍 掃描完成：共有 ${needCount} 筆聆聽題目未有 ElevenLabs R2 音檔`
-            : '✅ 太棒了！全部聆聽題目均已備齊 ElevenLabs R2 音檔！'
+            ? `🔍 掃描完成：共有 ${needCount} 筆 3.0 聆聽題目未有 ElevenLabs R2 音檔`
+            : '✅ 太棒了！全部 3.0 聆聽題目均已備齊 ElevenLabs R2 音檔！'
         );
       } else {
         const msg = res.message || '掃描音檔失敗';
@@ -434,7 +443,7 @@ export const TeacherConsoleScreen: React.FC = () => {
       return;
     }
     try {
-      const res = await apiClient.adminBackfillListeningAudio(adminPin, audioSheetFilter, 5);
+      const res = await apiClient.adminBackfillListeningAudio(adminPin, audioSheetFilter, 4);
       showToast(res.message || (res.success ? '已補生音檔' : '補生失敗'), !res.success);
       await handleAuditListeningAudio();
     } catch {
@@ -1664,7 +1673,7 @@ export const TeacherConsoleScreen: React.FC = () => {
                             : 'border-white/15 bg-black/50 text-slate-300 hover:border-emerald-400/50'
                         }`}
                       >
-                        📚 正式題庫分頁（Lounge / Listening / Cases）
+                        📚 3.0 正式題庫（Lounge / Cases）
                       </button>
                       <button
                         type="button"
@@ -1680,28 +1689,29 @@ export const TeacherConsoleScreen: React.FC = () => {
                     </div>
                   </div>
 
-                  {audioAuditMode === 'pool' && audioAuditError && (
-                  <div className="bg-rose-950/50 border border-rose-500/60 px-3.5 py-2.5 text-xs text-rose-200 font-bold">
-                    ❌ {audioAuditError}
-                  </div>
-                )}
-
-                {audioAuditMode === 'demo' && demoAudioError && (
-                  <div className="bg-rose-950/50 border border-rose-500/60 px-3.5 py-2.5 text-xs text-rose-200 font-bold">
-                    ❌ {demoAudioError}
-                  </div>
-                )}
-
                 {audioAuditMode === 'pool' ? (
                     <div className="flex flex-wrap items-center gap-2">
+                      <label className="inline-flex items-center gap-1.5 border border-white/15 bg-black/45 px-2.5 py-2 font-tech text-[10px] text-slate-300 cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={includeLegacyListening}
+                          onChange={(e) => {
+                            const next = e.target.checked;
+                            setIncludeLegacyListening(next);
+                            if (audioAudit) handleAuditListeningAudio(next);
+                          }}
+                          className="accent-cyan-400"
+                        />
+                        含舊 Listening_Pool
+                      </label>
                       <button
                         type="button"
                         disabled={auditingAudio}
-                        onClick={handleAuditListeningAudio}
+                        onClick={() => handleAuditListeningAudio()}
                         className="inline-flex items-center gap-1.5 border border-emerald-400 bg-emerald-500/15 hover:bg-emerald-500/25 px-3.5 py-2 font-tech text-xs font-black text-emerald-200 disabled:opacity-45 transition"
                       >
                         <Search className="w-3.5 h-3.5" />
-                        {auditingAudio ? '掃描全庫中...' : '立即掃描正式題庫音檔'}
+                        {auditingAudio ? '掃描中...' : '立即掃描 3.0 題庫音檔'}
                       </button>
 
                       {audioAudit && audioAudit.totalMissing + audioAudit.totalDriveOnly > 0 && (
@@ -1713,8 +1723,8 @@ export const TeacherConsoleScreen: React.FC = () => {
                         >
                           <Volume2 className="w-3.5 h-3.5" />
                           {backfillingAudio
-                            ? '正在合成並上傳 R2...'
-                            : `一鍵補生題庫 ElevenLabs R2（每批 5 題）`}
+                            ? '正在串行合成上傳 R2...'
+                            : `一鍵補生題庫 ElevenLabs R2（防 429・每批 4 題）`}
                         </button>
                       )}
                     </div>
@@ -1727,7 +1737,7 @@ export const TeacherConsoleScreen: React.FC = () => {
                         className="inline-flex items-center gap-1.5 border border-amber-400 bg-amber-500/15 hover:bg-amber-500/25 px-3.5 py-2 font-tech text-xs font-black text-amber-200 disabled:opacity-45 transition"
                       >
                         <Search className="w-3.5 h-3.5" />
-                        {auditingDemoAudio ? '實時檢查 R2 中...' : '實時檢查 30 段 Demo R2 音檔'}
+                        {auditingDemoAudio ? '實時檢查 R2 中...' : '實時檢查 48 段 Demo R2 音檔'}
                       </button>
 
                       {demoAudioAudit && demoAudioAudit.totalMissing > 0 && (
@@ -1762,7 +1772,7 @@ export const TeacherConsoleScreen: React.FC = () => {
                 {audioAuditMode === 'pool' ? (
                   !audioAudit ? (
                     <div className="bg-black/45 border border-white/10 px-4 py-3 text-xs text-slate-300">
-                      按右上角「<strong className="text-emerald-300">立即掃描正式題庫音檔</strong>」，即時列出 <code className="text-amber-300">Lounge_Orders</code>、<code className="text-cyan-300">Listening_Pool</code>、<code className="text-rose-300">Weekly_Cases</code> 入面所有缺 ElevenLabs R2 音檔（或仍用舊 Google Drive 連結）嘅題目並一鍵補生。
+                      按右上角「<strong className="text-emerald-300">立即掃描 3.0 題庫音檔</strong>」，專注掃描 <code className="text-amber-300">Lounge_Orders</code> 同 <code className="text-rose-300">Weekly_Cases</code> 缺 R2 音檔嘅題目（預設自動排除已停用嘅舊 <code className="text-slate-400">Listening_Pool</code>，免干擾同慳配額）。
                     </div>
                   ) : (
                     <div className="space-y-3">

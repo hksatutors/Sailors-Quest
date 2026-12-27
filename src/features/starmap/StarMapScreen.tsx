@@ -154,6 +154,7 @@ export const StarMapScreen: React.FC = () => {
       coinBonusMult: run.multiplier * (isElite ? 1.5 : 1.0),
       expBonusMult: Number((run.multiplier * (isBoss ? 1.5 : isElite ? 1.35 : 1.15)).toFixed(2)),
       startWithShield: run.shields > 0 || run.relics.includes('aegis_plating'),
+      startWithExtraSp: run.relics.includes('super_battery') ? 1 : 0,
     });
   };
 

@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   ArrowRight,
@@ -262,9 +262,23 @@ export const GoldenOnboarding: React.FC = () => {
   // Step 2: Featured operator
   const [pickedCardId, setPickedCardId] = useState(inventory[0]?.cardId || '');
 
+  // 若背景已同步真實 Operator_Pool 替換初始 DEMO 卡，自動對齊 pickedCardId
+  useEffect(() => {
+    if (inventory.length > 0 && !inventory.some((o) => o.cardId === pickedCardId)) {
+      setPickedCardId(inventory[0].cardId);
+    }
+  }, [inventory, pickedCardId]);
+
+  useEffect(() => {
+    return () => {
+      audioEngine.stopVoice();
+    };
+  }, []);
+
   const isReplay = Boolean(user?.tutorialCompleted);
 
   const resetTrialForLevel = (nextLvl: LevelGroup) => {
+    audioEngine.stopVoice();
     setDemoLevelGroup(nextLvl);
     setRadioDone(false);
     setGateMarkedIdx(null);
