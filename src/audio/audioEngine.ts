@@ -4,7 +4,7 @@
  * - 聆聽題優先直連 M 欄 audioUrl (R2 MP3)，無音檔時優雅退回 GAS ElevenLabs Base64 或 Web Speech API
  */
 
-import { API_URL, MEDIA_ASSETS, NAVIGATORS } from '../config/assets';
+import { API_URL, MEDIA_ASSETS, NAVIGATORS, normalizeR2Url } from '../config/assets';
 import type { DialogueLine } from '../types/game';
 
 class AudioEngine {
@@ -187,7 +187,8 @@ class AudioEngine {
       return 'played';
     }
     this.ensureElements();
-    if (!this.voiceEl || !url) {
+    const safeUrl = normalizeR2Url(url);
+    if (!this.voiceEl || !safeUrl) {
       return 'failed';
     }
     this.stopVoice();
@@ -273,10 +274,10 @@ class AudioEngine {
         }
       });
 
-    const firstStatus = await tryPlay(url);
+    const firstStatus = await tryPlay(safeUrl);
     // 若瀏覽器曾快取過舊 404（例如生成音檔前曾試玩過），自動加 cache-buster 重試一次！
-    if (firstStatus === 'failed' && !isRetry && mySession === this.voiceSessionId && url.indexOf('cb=') === -1) {
-      const bustUrl = url + (url.indexOf('?') > -1 ? '&' : '?') + 'cb=' + Date.now();
+    if (firstStatus === 'failed' && !isRetry && mySession === this.voiceSessionId && safeUrl.indexOf('cb=') === -1) {
+      const bustUrl = safeUrl + (safeUrl.indexOf('?') > -1 ? '&' : '?') + 'cb=' + Date.now();
       return this.playDirectUrlDetailed(bustUrl, rate, onEnded, true);
     }
     return firstStatus;

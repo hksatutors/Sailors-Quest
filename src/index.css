@@ -20,24 +20,24 @@
     overflow: hidden;
     background-color: #050a12;
     color: #f1f5f9;
-    font-family: 'Noto Sans TC', 'Rajdhani', system-ui, sans-serif;
+    font-family: 'Rajdhani', 'PingFang HK', 'PingFang TC', 'PingFang SC', 'Microsoft JhengHei', 'Noto Sans TC', system-ui, -apple-system, sans-serif;
     -webkit-tap-highlight-color: transparent;
     user-select: none;
   }
 }
 
-/* === 專屬品牌字體階層 === */
+/* === 專屬品牌字體階層（英數本機打包、中文走原生高清字體，100% 內地直連零外部字體 CDN） === */
 .font-display {
-  font-family: 'Orbitron', 'Rajdhani', 'Noto Sans TC', sans-serif;
+  font-family: 'Orbitron', 'Rajdhani', 'PingFang HK', 'PingFang TC', 'Microsoft JhengHei', sans-serif;
 }
 .font-tech {
-  font-family: 'JetBrains Mono', monospace;
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 .font-dossier {
-  font-family: 'Special Elite', 'Noto Serif TC', Georgia, serif;
+  font-family: 'Special Elite', 'Songti TC', 'PMingLiU', 'Noto Serif TC', Georgia, serif;
 }
 .font-serif-tc {
-  font-family: 'Noto Serif TC', Georgia, serif;
+  font-family: 'Songti TC', 'PMingLiU', 'Noto Serif TC', Georgia, serif;
 }
 
 /* === 機能斜切角（徹底告別圓角 AI 卡片味！） === */

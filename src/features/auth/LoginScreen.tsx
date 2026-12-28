@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
-import { ArrowRight, KeyRound, RefreshCw, ShieldCheck, Terminal, User, Volume2 } from 'lucide-react';
+import { ArrowRight, Gift, KeyRound, RefreshCw, ShieldCheck, Terminal, User, Volume2 } from 'lucide-react';
 import { audioEngine } from '../../audio/audioEngine';
 import { PATCH_VERSION } from '../../components/UpdateNoticeModal';
 import { MEDIA_ASSETS, NAVIGATORS } from '../../config/assets';
@@ -16,7 +16,7 @@ const DAILY_IDIOMS = [
 ];
 
 export const LoginScreen: React.FC = () => {
-  const { loginWithCredentials, enterGuestDemo, setView } = useGameStore();
+  const { loginWithCredentials, enterGuestDemo, setView, pendingClaimCode } = useGameStore();
   const [studentId, setStudentId] = useState('');
   const [pin, setPin] = useState('');
   const [mood, setMood] = useState<MoodOption>('正正常常');
@@ -102,6 +102,21 @@ export const LoginScreen: React.FC = () => {
           animate={{ opacity: 1, y: 0 }}
           className="space-y-3"
         >
+        {pendingClaimCode && (
+          <div className="clip-chamfer-sm border border-amber-400/80 bg-gradient-to-r from-amber-500/25 via-cyan-500/15 to-amber-500/20 backdrop-blur-md px-4 py-3 flex items-center gap-3 shadow-[0_0_24px_rgba(245,158,11,0.3)]">
+            <div className="w-9 h-9 shrink-0 border border-amber-300/80 bg-amber-400/20 flex items-center justify-center text-amber-300">
+              <Gift className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <div className="font-tech text-[10px] tracking-[0.2em] text-amber-300 font-black">
+                CLASS AIRDROP DETECTED // 課堂空投鎖定
+              </div>
+              <div className="text-xs font-bold text-white leading-snug mt-0.5">
+                偵測到空投密令 <span className="font-tech text-amber-300 px-1.5 py-0.5 bg-black/50 border border-amber-400/50">{pendingClaimCode}</span> — 登入後自動入帳信用點！
+              </div>
+            </div>
+          </div>
+        )}
         <div className="clip-chamfer bg-[#071222]/85 backdrop-blur-xl border border-cyan-400/35 p-5 shadow-[0_24px_60px_rgba(0,0,0,0.8)]">
           <div className="flex items-center justify-between border-b border-cyan-500/20 pb-2 mb-4">
             <span className="font-tech text-[11px] tracking-[0.2em] text-cyan-300 font-bold">

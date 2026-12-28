@@ -90,20 +90,45 @@ class TacticalErrorBoundary extends Component<
 }
 
 export const App: React.FC = () => {
-  const { view, activeLaunch, toast, clearToast, silentCommuteMode, setView } = useGameStore();
+  const {
+    view,
+    activeLaunch,
+    toast,
+    clearToast,
+    silentCommuteMode,
+    setView,
+    setPendingClaimCode,
+    consumePendingClaimCode,
+  } = useGameStore();
 
   useEffect(() => {
     audioEngine.setSilentCommuteMode(silentCommuteMode);
   }, [silentCommuteMode]);
 
-  // 支援從 User_DB 選單直達導師中央管理台（#admin=... 或 ?admin=1），免經學生登入頁！
+  // 支援從 User_DB 直達導師中央台（#admin=... / ?admin=1）及從教學軟件結算頁帶入課堂空投（?claim=CODE）
   useEffect(() => {
     const hash = window.location.hash || '';
     const search = window.location.search || '';
-    if (hash.startsWith('#admin') || search.includes('admin=1')) {
+    const params = new URLSearchParams(search);
+
+    const claimCode = (params.get('claim') || '').trim().toUpperCase();
+    if (claimCode) {
+      setPendingClaimCode(claimCode);
+      params.delete('claim');
+      const nextSearch = params.toString();
+      const cleanUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${hash}`;
+      try {
+        window.history.replaceState({}, '', cleanUrl);
+      } catch {}
+      if (useGameStore.getState().user) {
+        void consumePendingClaimCode();
+      }
+    }
+
+    if (hash.startsWith('#admin') || params.get('admin') === '1') {
       setView('admin');
     }
-  }, [setView]);
+  }, [setView, setPendingClaimCode, consumePendingClaimCode]);
 
   const renderScreen = () => {
     switch (view) {

@@ -1,7 +1,16 @@
 import type { AchievementDef, CombatStance, EnemyEntry, FactionKey, LevelGroup, Operator, RankInfo, SubjectMode } from '../types/game';
 
-export const API_URL = 'https://noah-api-proxy.hksatutors.workers.dev/';
-export const R2_BASE = 'https://pub-2a6f35ae1aea46f3a4762ecf8c1a6eae.r2.dev';
+export const APP_PUBLIC_URL = 'https://sq.saec-sos.com/';
+export const API_URL = 'https://api.saec-sos.com/';
+export const R2_BASE = 'https://assets.saec-sos.com';
+
+const LEGACY_R2_ORIGIN_RE = /https:\/\/pub-2a6f35ae1aea46f3a4762ecf8c1a6eae\.r2\.dev/gi;
+
+/** 自動將 Google Sheet 舊有 r2.dev 連結重寫為 Cloudflare 自訂域名 assets.saec-sos.com（全球 CDN ＋ 內地直連） */
+export function normalizeR2Url(url: string): string {
+  if (!url) return '';
+  return url.replace(LEGACY_R2_ORIGIN_RE, R2_BASE);
+}
 
 export const OP_PLACEHOLDER =
   'data:image/svg+xml;utf8,' +
@@ -330,7 +339,7 @@ export function cleanAssetUrl(u?: string, fallback = ''): string {
   const s = String(u || '').trim();
   if (!s || s === '?' || s === '-' || ['none', 'n/a', 'null'].includes(s.toLowerCase())) return fallback;
   if (!s.startsWith('http') && !s.startsWith('data:')) return fallback;
-  return s;
+  return normalizeR2Url(s);
 }
 
 export function normalizeOperator(raw: Record<string, unknown>): Operator {

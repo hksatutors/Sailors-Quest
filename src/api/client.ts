@@ -1,4 +1,4 @@
-import { API_URL, calculateRank, normalizeOperator } from '../config/assets';
+import { API_URL, calculateRank, normalizeOperator, normalizeR2Url } from '../config/assets';
 import {
   DEMO_OPERATORS,
   DEMO_SECTORS,
@@ -179,8 +179,9 @@ async function postGas<T = Record<string, unknown>>(payload: Record<string, unkn
       signal: controller.signal,
     });
     const text = await res.text();
+    const normalizedText = normalizeR2Url(text);
     try {
-      return JSON.parse(text) as T;
+      return JSON.parse(normalizedText) as T;
     } catch {
       throw new Error(`伺服器回傳非 JSON 格式 (HTTP ${res.status})`);
     }

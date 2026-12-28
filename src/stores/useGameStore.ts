@@ -160,6 +160,7 @@ interface GameStoreState {
   overclockChipReady: boolean;
   pendingLobbyTour: boolean;
   guidedTourPhase: GuidedTourPhase;
+  pendingClaimCode: string | null;
 
   activeRun: RogueliteRunState | null;
   activeLaunch: ActiveMissionLaunch | null;
@@ -169,6 +170,8 @@ interface GameStoreState {
   setView: (view: ActiveView) => void;
   setDemoLevelGroup: (lvl: LevelGroup) => void;
   setGuidedTourPhase: (phase: GuidedTourPhase) => void;
+  setPendingClaimCode: (code: string | null) => void;
+  consumePendingClaimCode: () => Promise<void>;
   startLobbyTour: () => void;
   dismissLobbyTour: () => void;
   showToast: (text: string, isError?: boolean) => void;
@@ -248,6 +251,14 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   overclockChipReady: false,
   pendingLobbyTour: false,
   guidedTourPhase: 'none',
+  pendingClaimCode: (() => {
+    try {
+      const saved = sessionStorage.getItem('noah3_pending_claim');
+      return saved ? saved.trim().toUpperCase() : null;
+    } catch {
+      return null;
+    }
+  })(),
 
   activeRun: null,
   activeLaunch: null,
@@ -259,6 +270,37 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       guidedTourPhase: phase,
       pendingLobbyTour: phase === 'gacha_prompt' || phase === 'lobby_tour',
     }),
+  setPendingClaimCode: (code) => {
+    const clean = code ? code.trim().toUpperCase() : null;
+    try {
+      if (clean) sessionStorage.setItem('noah3_pending_claim', clean);
+      else sessionStorage.removeItem('noah3_pending_claim');
+    } catch {}
+    set({ pendingClaimCode: clean });
+  },
+  consumePendingClaimCode: async () => {
+    const code = get().pendingClaimCode;
+    const u = get().user;
+    if (!code || !u) return;
+    get().setPendingClaimCode(null);
+    try {
+      const res = await apiClient.redeemPromoCode(u.studentId, code, Boolean(u.isGuest));
+      if (res.success) {
+        if (typeof res.remainingCoins === 'number') {
+          get().setCoinsExact(res.remainingCoins);
+        } else if (res.rewardCoins) {
+          get().updateCoinsAndExp(res.rewardCoins, 0);
+        }
+        audioEngine.playSfx('clear');
+        const bonusNote = res.rewardTitle ? ` ＋ 稱號「${res.rewardTitle}」` : '';
+        get().showToast(`🎁 課堂空投密令【${code}】已自動入帳！+${res.rewardCoins || 0} CR${bonusNote}`);
+      } else {
+        get().showToast(`⚠️ 課堂空投【${code}】：${res.message || '密令無效或已經領取'}`, true);
+      }
+    } catch {
+      get().showToast(`⚠️ 領取空投密令【${code}】時連線逾時，可於艦橋「空投密令」重試`, true);
+    }
+  },
   startLobbyTour: () => set({ guidedTourPhase: 'lobby_tour', pendingLobbyTour: true }),
   dismissLobbyTour: () => set({ guidedTourPhase: 'none', pendingLobbyTour: false }),
 
@@ -333,6 +375,10 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     // 凡於 User_DB 尚未完成 3.0 完整教學（Tutorial_V3_Done !== TRUE）的新舊玩家，一律自動進入 3.0 導覽！
     const needsTutorialV3 = !userData.tutorialCompleted;
     set({ view: needsTutorialV3 ? 'onboarding' : 'lobby' });
+    // 若由教學軟件（cm.saec-sos.com）帶 ?claim=CODE 跳轉登入，立即自動發放課堂空投！
+    if (get().pendingClaimCode) {
+      void get().consumePendingClaimCode();
+    }
     return true;
   },
 
@@ -388,6 +434,9 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     });
     const events = await apiClient.fetchLiveEvents(true);
     set({ liveEvents: events });
+    if (get().pendingClaimCode) {
+      void get().consumePendingClaimCode();
+    }
     // 背景同步唯讀真實 Operator_Pool（Characters/Operators/），讓訪客抽卡亦使用真正幹員來源！
     apiClient.fetchOperatorPool(false).then((livePool) => {
       if (get().user?.studentId !== 'GUEST_DEMO') return;
