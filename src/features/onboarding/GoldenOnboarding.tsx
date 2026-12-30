@@ -493,8 +493,9 @@ export const GoldenOnboarding: React.FC = () => {
         </div>
       </header>
 
-      {/* 主互動舞台 */}
-      <main className="relative z-20 flex-1 min-h-0 overflow-y-auto px-4 py-2 max-w-xl w-full mx-auto flex flex-col justify-center">
+      {/* 主互動舞台（使用 my-auto 安全置中，短屏手機與平板橫屏皆可完整捲動絕不裁切！） */}
+      <main className="relative z-20 flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 py-3 safe-bottom max-w-xl w-full mx-auto flex flex-col">
+        <div className="my-auto w-full">
         <AnimatePresence mode="wait">
           {/* ==============================================================
            * STEP 0: 雙副官分齡歡迎簡報（15 秒即入實戰）
@@ -997,6 +998,7 @@ export const GoldenOnboarding: React.FC = () => {
             </motion.div>
           )}
         </AnimatePresence>
+        </div>
       </main>
     </div>
   );

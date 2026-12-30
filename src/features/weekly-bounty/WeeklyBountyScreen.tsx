@@ -316,7 +316,7 @@ export const WeeklyBountyScreen: React.FC = () => {
         </div>
       </header>
 
-      <main className="relative z-20 flex-1 overflow-y-auto px-3.5 pb-6 max-w-2xl w-full mx-auto flex flex-col gap-3">
+      <main className="relative z-20 flex-1 min-h-0 overflow-y-auto overscroll-contain px-3.5 pb-10 safe-bottom max-w-2xl lg:max-w-4xl w-full mx-auto flex flex-col gap-3">
         {loading ? (
           <div className="my-auto text-center font-tech text-xs tracking-[0.3em] text-amber-300">
             LOADING CASE DOSSIER...
@@ -476,7 +476,7 @@ export const WeeklyBountyScreen: React.FC = () => {
             {/* === ACT 1：全幅手繪星港案發現場實景搜證 === */}
             {act === 1 && (
               <div className="flex-1 flex flex-col justify-between gap-3">
-                <div className="relative flex-1 min-h-[260px] border-2 border-amber-400/40 bg-black overflow-hidden shadow-2xl">
+                <div className="relative flex-1 min-h-[200px] sm:min-h-[260px] border-2 border-amber-400/40 bg-black overflow-hidden shadow-2xl">
                   <img
                     src="./scenes/crime_scene_starport.jpg"
                     alt="Starport Crime Scene"
@@ -640,12 +640,12 @@ export const WeeklyBountyScreen: React.FC = () => {
             {act === 3 && (
               <div className="flex-1 flex flex-col justify-between gap-3">
                 {/* 嫌犯大特寫舞台 */}
-                <div className="relative h-44 border-2 border-rose-500/45 bg-[#12070c] overflow-hidden flex items-end justify-center">
+                <div className="relative h-32 sm:h-44 border-2 border-rose-500/45 bg-[#12070c] overflow-hidden flex items-end justify-center">
                   <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_20%,rgba(225,29,72,0.28),transparent_65%)]" />
                   <img
                     src={culpritExposed ? caseData.culpritMonsterUrl : caseData.suspectPortraitUrl}
                     alt={caseData.suspectNameZh}
-                    className="relative z-10 h-40 object-contain drop-shadow-[0_0_24px_rgba(225,29,72,0.55)]"
+                    className="relative z-10 h-28 sm:h-40 object-contain drop-shadow-[0_0_24px_rgba(225,29,72,0.55)]"
                   />
                   <div className="absolute top-2.5 left-3 z-20 bg-black/80 border-l-2 border-rose-500 px-2.5 py-1">
                     <div className="font-tech text-[9px] text-rose-400 font-bold">SUSPECT ON STAND</div>

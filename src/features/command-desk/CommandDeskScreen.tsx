@@ -876,9 +876,9 @@ export const CommandDeskScreen: React.FC = () => {
 
       {/* === 主戰鬥舞台＋三科世界工作台 === */}
       {!showVocabPreview && phase === 'playing' && currentQ && parsedQ && (
-        <main className="relative z-10 flex-1 overflow-y-auto px-3.5 py-2.5 space-y-2.5 max-w-2xl w-full mx-auto pb-8">
-          {/* 1. 前線實時觀景窗 */}
-          <div className="relative h-40 bg-black/75 border-y border-white/20 overflow-hidden flex items-center justify-center">
+        <main className="relative z-10 flex-1 min-h-0 overflow-y-auto overscroll-contain px-3.5 py-2.5 space-y-2.5 max-w-2xl w-full mx-auto pb-10 safe-bottom">
+          {/* 1. 前線實時觀景窗（手機短屏自動收斂高度，確保下方選項與解析一覽無遺） */}
+          <div className="relative h-28 sm:h-40 bg-black/75 border-y border-white/20 overflow-hidden flex items-center justify-center">
             {currentQ.ImageUrl && (
               <img src={currentQ.ImageUrl} alt="Scene" className="absolute inset-0 w-full h-full object-cover opacity-40" />
             )}
@@ -900,7 +900,7 @@ export const CommandDeskScreen: React.FC = () => {
             <img
               src={currentEnemy.imageUrl}
               alt={currentEnemy.name}
-              className={`relative z-10 h-36 object-contain transition-all duration-300 ${
+              className={`relative z-10 h-24 sm:h-36 object-contain transition-all duration-300 ${
                 enemyHit ? 'scale-125 opacity-10 -translate-y-4' : 'animate-enemy-hover'
               }`}
             />
@@ -1313,6 +1313,13 @@ export const CommandDeskScreen: React.FC = () => {
             {/* 結算覆盤與錯題回報 */}
             {locked && (
               <motion.div
+                ref={(el) => {
+                  if (el) {
+                    window.requestAnimationFrame(() =>
+                      el.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+                    );
+                  }
+                }}
                 initial={{ opacity: 0, y: 6 }}
                 animate={{ opacity: 1, y: 0 }}
                 className={`border-l-4 p-3.5 space-y-2.5 ${

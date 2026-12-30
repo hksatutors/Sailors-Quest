@@ -64,8 +64,8 @@ export const SquadSkillBar: React.FC<{
   };
 
   return (
-    <div className="relative z-20 px-3 pt-1 pb-1.5 max-w-2xl w-full mx-auto">
-      <div className="bg-black/70 backdrop-blur-md border border-cyan-400/25 px-2 py-1.5 flex items-center justify-between gap-2">
+    <div className="relative z-30 shrink-0 px-3 pt-0.5 pb-1 max-w-2xl lg:max-w-5xl w-full mx-auto">
+      <div className="bg-black/70 backdrop-blur-md border border-cyan-400/25 px-2 py-1 flex items-center justify-between gap-2">
         {/* 左側：小隊即時戰術狀態（隊長光環／護盾／2x 狂飆） */}
         <div className="flex flex-col justify-center gap-0.5 shrink-0 max-w-[116px]">
           {buffs.leaderAura ? (
@@ -136,7 +136,7 @@ export const SquadSkillBar: React.FC<{
                     ? `${op.nameZh}｜常駐被動：${kit.passive.nameZh} — ${kit.passive.descZh}`
                     : op.nameZh
                 }
-                className={`relative w-12 h-12 shrink-0 border overflow-hidden transition bg-slate-950 ${
+                className={`relative w-10 h-10 sm:w-11 sm:h-11 shrink-0 border overflow-hidden transition bg-slate-950 ${
                   ready
                     ? 'border-amber-300 ring-2 ring-amber-400/70 shadow-[0_0_16px_rgba(251,191,36,0.65)] scale-[1.04] cursor-pointer active:scale-95'
                     : `${rarityRing} ${hasActive ? 'opacity-80' : 'opacity-90 cursor-default'}`
@@ -193,14 +193,14 @@ export const SquadSkillBar: React.FC<{
         </div>
       </div>
 
-      {/* 💡 新手首次 SP 充能滿額教學提示條（點技能或按 ✕ 即收起） */}
+      {/* 💡 新手首次 SP 充能滿額教學提示條（懸浮覆蓋層，絕不撐開畫面高度或把下方選項推走！） */}
       <AnimatePresence>
         {showSpHint && firstReadyOp && (
           <motion.div
             initial={{ opacity: 0, y: -6 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -6 }}
-            className="mt-1 bg-gradient-to-r from-amber-500/25 via-amber-400/20 to-cyan-500/20 border border-amber-400/80 px-2.5 py-1.5 flex items-center justify-between gap-2 shadow-[0_0_18px_rgba(251,191,36,0.3)]"
+            className="absolute left-3 right-3 top-full mt-1 z-40 bg-[#1a1306]/95 backdrop-blur-md border border-amber-400/85 px-2.5 py-1.5 flex items-center justify-between gap-2 shadow-[0_10px_30px_rgba(0,0,0,0.85)]"
           >
             <div className="flex items-center gap-1.5 text-[11px] font-bold text-amber-100 leading-snug">
               <Zap className="w-3.5 h-3.5 text-amber-300 shrink-0 animate-bounce" />

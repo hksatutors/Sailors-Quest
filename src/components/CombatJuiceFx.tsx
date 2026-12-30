@@ -139,8 +139,8 @@ export const ThreatIntegrityBar: React.FC<{
 }> = ({ label, subjectTag, hpPercent, danger = false, combo = 0 }) => {
   const clamped = Math.max(0, Math.min(100, Math.round(hpPercent)));
   return (
-    <div className="relative z-20 px-3 pb-1 max-w-2xl w-full mx-auto">
-      <div className="bg-black/65 backdrop-blur-md border border-white/15 px-3 py-1.5 space-y-1">
+    <div className="relative z-20 shrink-0 px-3 pb-1 max-w-2xl lg:max-w-5xl w-full mx-auto">
+      <div className="bg-black/65 backdrop-blur-md border border-white/15 px-3 py-1 space-y-1">
         <div className="flex items-center justify-between gap-2 font-tech text-[10px]">
           <div className="flex items-center gap-1.5 min-w-0">
             <span

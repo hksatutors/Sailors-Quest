@@ -39,6 +39,7 @@ import { useGameStore } from '../../stores/useGameStore';
 import type { RadioCrisisCall, RadioOpEpisode, RadioWordCard } from '../../types/episodes';
 import type { Operator } from '../../types/game';
 import { haptics } from '../../utils/haptics';
+import { useViewportLayout } from '../../utils/useViewportLayout';
 
 /**
  * 方向 C（商業手遊美術重製版）：全息艦橋無線電實景指揮 ＋ 三線急電 Boss 戰
@@ -64,6 +65,7 @@ export const RadioOpsScreen: React.FC = () => {
 
   const effectiveLevel = activeLaunch?.sector?.levelGroup || levelGroup || 'JS';
   const isSP = effectiveLevel === 'SP';
+  const { isLandscapeWide, isCompactHeight, isVeryShort } = useViewportLayout();
   const isBoss = Boolean(activeLaunch?.isBossNode);
   const isRoguelite = Boolean(activeLaunch?.fromRogueliteRun && activeRun);
   const chainCount = activeLaunch?.chainCount || 0;
@@ -522,7 +524,7 @@ export const RadioOpsScreen: React.FC = () => {
       )}
 
       {/* 極簡浮動頂條（無背景重框） */}
-      <header className="relative z-30 px-4 pt-3 pb-2 safe-top flex items-center justify-between">
+      <header className={`relative z-30 shrink-0 px-4 ${isCompactHeight ? 'pt-2 pb-1' : 'pt-3 pb-2'} safe-top flex items-center justify-between`}>
         <button
           onClick={() => {
             audioEngine.stopVoice();
@@ -559,8 +561,8 @@ export const RadioOpsScreen: React.FC = () => {
 
       {/* === 階段 1：極簡出擊前字庫裝備（軍工平板風格） === */}
       {phase === 'intel' && (
-        <main className="relative z-20 flex-1 flex items-center justify-center px-4 pb-6">
-          <div className="clip-chamfer w-full max-w-md brushed-steel border-l-4 border-cyan-400 p-5 space-y-4">
+        <main className="relative z-20 flex-1 min-h-0 overflow-y-auto flex px-4 py-4 safe-bottom">
+          <div className="my-auto mx-auto clip-chamfer w-full max-w-md brushed-steel border-l-4 border-cyan-400 p-5 space-y-4">
             <div className="flex items-end justify-between border-b border-white/10 pb-3">
               <div>
                 <div className="font-tech text-[10px] tracking-[0.26em] text-cyan-400 font-bold">
@@ -645,16 +647,22 @@ export const RadioOpsScreen: React.FC = () => {
           onCastSkill={handleCastOperatorSkill}
         />
         {skillIntel && (
-          <div className="relative z-20 px-3 max-w-2xl w-full mx-auto">
+          <div className="relative z-20 shrink-0 px-3 max-w-2xl lg:max-w-5xl w-full mx-auto">
             <div className="bg-amber-400/15 border border-amber-400/60 px-3 py-1.5 text-[11px] font-bold text-amber-100">
               {skillIntel}
             </div>
           </div>
         )}
-        <main className="relative z-20 flex-1 flex flex-col justify-between overflow-hidden max-w-2xl w-full mx-auto px-3 pb-4 safe-bottom">
-          {/* 上半屏：實景全息通話主舞台 */}
+        <main
+          className={
+            isLandscapeWide
+              ? 'relative z-20 flex-1 min-h-0 max-w-5xl w-full mx-auto px-4 pb-3 safe-bottom grid grid-cols-12 gap-4 items-stretch overflow-hidden'
+              : 'relative z-20 flex-1 min-h-0 flex flex-col justify-between overflow-y-auto overscroll-contain max-w-2xl w-full mx-auto px-3 pb-5 safe-bottom gap-2'
+          }
+        >
+          {/* 上半屏／左欄：實景全息通話主舞台 */}
           {isBoss ? (
-            <div className="flex-1 flex flex-col justify-center gap-2.5 py-2 overflow-y-auto">
+            <div className={`${isLandscapeWide ? 'col-span-7 h-full min-h-0' : 'flex-1 min-h-[150px]'} flex flex-col justify-center gap-2 py-1 overflow-y-auto`}>
               <div className="flex items-center justify-between px-1 font-tech text-[10px] tracking-[0.2em]">
                 <span className="text-rose-400 font-black">
                   BOSS SHIELD CHANNELS: {episode.bossCalls.length - clearedChannels.length} / 3
@@ -718,7 +726,15 @@ export const RadioOpsScreen: React.FC = () => {
               ref={(el) => {
                 dropZoneRefs.current[currentCrisis.id] = el;
               }}
-              className="relative flex-1 flex flex-col justify-end overflow-hidden"
+              className={`relative flex flex-col justify-end overflow-hidden ${
+                isLandscapeWide
+                  ? 'col-span-7 h-full min-h-0'
+                  : isVeryShort
+                  ? 'flex-1 min-h-[135px]'
+                  : isCompactHeight
+                  ? 'flex-1 min-h-[160px]'
+                  : 'flex-1 min-h-[190px]'
+              }`}
             >
               {/* 波次進度極細線 */}
               <div className="absolute top-1 inset-x-1 z-20 flex gap-1.5">
@@ -842,14 +858,20 @@ export const RadioOpsScreen: React.FC = () => {
             </div>
           )}
 
-          {/* 下半屏：實體軍工編號戰術手牌（微傾扇形擺放感） */}
-          <div className="pt-3 space-y-1.5">
+          {/* 下半屏／右欄：實體軍工編號戰術手牌（微傾扇形擺放感；確保所有裝置 4 張手牌 100% 可見） */}
+          <div
+            className={
+              isLandscapeWide
+                ? 'col-span-5 min-h-0 overflow-y-auto flex flex-col justify-center space-y-2'
+                : 'shrink-0 pt-1 space-y-1.5'
+            }
+          >
             <div className="flex items-center justify-between px-1 font-tech text-[9px] tracking-[0.2em] text-slate-400">
               <span>DRAG OR TAP TACTICAL WORD CARD</span>
               <span className="text-amber-300">COMBO x{combo}</span>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <div className={isLandscapeWide ? 'grid grid-cols-2 gap-2.5' : 'grid grid-cols-2 sm:grid-cols-4 gap-2'}>
               {episode.wordCards.map((card, cIdx) => {
                 const isDragging = draggingCard?.id === card.id;
                 const isPruned = prunedWords.includes(card.word.toLowerCase());
@@ -866,7 +888,9 @@ export const RadioOpsScreen: React.FC = () => {
                       setDraggingCard(null);
                       setHoverTargetId(null);
                     }}
-                    className={`touch-none select-none ${tilt} hover:rotate-0 relative overflow-hidden brushed-steel border-t-2 border-x border-b border-white/15 px-3 py-3 text-left transition active:scale-95 ${
+                    className={`touch-none select-none ${tilt} hover:rotate-0 relative overflow-hidden brushed-steel border-t-2 border-x border-b border-white/15 px-3 ${
+                      isCompactHeight && !isLandscapeWide ? 'py-2' : 'py-3'
+                    } text-left transition active:scale-95 ${
                       isPruned
                         ? 'opacity-25 line-through border-t-rose-500/40 cursor-not-allowed'
                         : isDragging
@@ -908,8 +932,8 @@ export const RadioOpsScreen: React.FC = () => {
 
       {/* === 階段 3：黑盒結算 === */}
       {phase === 'summary' && (
-        <main className="relative z-20 flex-1 flex items-center justify-center px-4">
-          <div className="clip-chamfer w-full max-w-md brushed-steel border-t-4 border-cyan-400 p-6 text-center space-y-4">
+        <main className="relative z-20 flex-1 min-h-0 overflow-y-auto flex px-4 py-4 safe-bottom">
+          <div className="my-auto mx-auto clip-chamfer w-full max-w-md brushed-steel border-t-4 border-cyan-400 p-6 text-center space-y-4">
             <div className="font-tech text-[10px] tracking-[0.28em] text-emerald-400 font-bold">
               EXTRACTION CONFIRMED // {expMult > 1 ? `EXP BOOST x${expMult}` : 'VOCAB CLEAR'}
             </div>

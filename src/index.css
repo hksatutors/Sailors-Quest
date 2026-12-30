@@ -300,9 +300,26 @@
   background: rgba(0, 229, 255, 0.35);
 }
 
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
 .safe-top {
   padding-top: max(10px, env(safe-area-inset-top));
 }
 .safe-bottom {
   padding-bottom: max(10px, env(safe-area-inset-bottom));
+}
+
+@media (max-height: 700px) {
+  .safe-top {
+    padding-top: max(6px, env(safe-area-inset-top));
+  }
+  .safe-bottom {
+    padding-bottom: max(8px, env(safe-area-inset-bottom));
+  }
 }

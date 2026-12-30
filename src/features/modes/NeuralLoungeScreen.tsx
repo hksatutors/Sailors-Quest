@@ -45,6 +45,7 @@ import { useGameStore } from '../../stores/useGameStore';
 import type { LoungeCustomerOrder, LoungeEpisode } from '../../types/episodes';
 import type { Operator } from '../../types/game';
 import { haptics } from '../../utils/haptics';
+import { useViewportLayout } from '../../utils/useViewportLayout';
 
 /**
  * 方向 F（商業手遊美術強化版）：深夜霓虹神經調配吧檯
@@ -71,6 +72,8 @@ export const NeuralLoungeScreen: React.FC = () => {
 
   const effectiveLevel = activeLaunch?.sector?.levelGroup || levelGroup || 'JS';
   const isSP = effectiveLevel === 'SP';
+  const { isLandscapeWide, isCompactHeight, isVeryShort } = useViewportLayout();
+  const outcomeRef = useRef<HTMLDivElement | null>(null);
   const isBoss = Boolean(activeLaunch?.isBossNode);
   const isRoguelite = Boolean(activeLaunch?.fromRogueliteRun && activeRun);
   const chainCount = activeLaunch?.chainCount || 0;
@@ -486,7 +489,7 @@ export const NeuralLoungeScreen: React.FC = () => {
       )}
 
       {/* 極簡吧檯頂條 */}
-      <header className="relative z-30 px-4 pt-3 pb-2 safe-top flex items-center justify-between">
+      <header className={`relative z-30 shrink-0 px-4 ${isCompactHeight ? 'pt-2 pb-1' : 'pt-3 pb-2'} safe-top flex items-center justify-between`}>
         <button
           onClick={() => {
             audioEngine.stopVoice();
@@ -552,15 +555,31 @@ export const NeuralLoungeScreen: React.FC = () => {
           onCastSkill={handleCastOperatorSkill}
         />
         {skillIntel && (
-          <div className="relative z-20 px-3 max-w-2xl w-full mx-auto">
+          <div className="relative z-20 shrink-0 px-3 max-w-2xl lg:max-w-5xl w-full mx-auto">
             <div className="bg-amber-400/15 border border-amber-400/60 px-3 py-1.5 text-[11px] font-bold text-amber-100">
               {skillIntel}
             </div>
           </div>
         )}
-        <main className="relative z-20 flex-1 flex flex-col justify-between max-w-2xl w-full mx-auto overflow-hidden">
-          {/* 上半屏：客人大半身立繪 ＋ 劇院語音對話條 */}
-          <div className="relative flex-1 min-h-[200px] flex flex-col justify-end px-3 overflow-hidden">
+        <main
+          className={
+            isLandscapeWide
+              ? 'relative z-20 flex-1 min-h-0 max-w-5xl w-full mx-auto px-4 pb-3 safe-bottom grid grid-cols-12 gap-4 items-stretch overflow-hidden'
+              : 'relative z-20 flex-1 min-h-0 flex flex-col max-w-2xl w-full mx-auto overflow-y-auto overscroll-contain'
+          }
+        >
+          {/* 上半屏／左欄：客人大半身立繪 ＋ 劇院語音對話條 */}
+          <div
+            className={`relative flex flex-col justify-end overflow-hidden ${
+              isLandscapeWide
+                ? 'col-span-5 h-full min-h-0 px-2 border border-amber-400/20 bg-black/25'
+                : outcome || isVeryShort
+                ? 'shrink-0 min-h-[120px] pt-14 px-3'
+                : isCompactHeight || showSubtitle
+                ? 'shrink-0 min-h-[150px] pt-16 px-3'
+                : 'flex-1 min-h-[175px] px-3'
+            }`}
+          >
             <motion.div
               key={currentOrder.id}
               initial={{ opacity: 0, y: 18, scale: 1 }}
@@ -656,8 +675,14 @@ export const NeuralLoungeScreen: React.FC = () => {
             </div>
           </div>
 
-          {/* 下半屏：核桃木實體吧檯 ＋ 手繪發光瓶 ＋ 液體注流特效 */}
-          <div className="walnut-counter px-3.5 pt-3 pb-4 safe-bottom space-y-3">
+          {/* 下半屏／右欄：核桃木實體吧檯 ＋ 手繪發光瓶 ＋ 液體注流特效 */}
+          <div
+            className={
+              isLandscapeWide
+                ? 'col-span-7 min-h-0 overflow-y-auto overscroll-contain walnut-counter border border-amber-400/25 px-4 py-3 flex flex-col justify-center space-y-2.5'
+                : 'shrink-0 walnut-counter px-3.5 pt-2.5 pb-5 safe-bottom space-y-2.5'
+            }
+          >
             {!outcome ? (
               <>
                 <div className="flex items-center gap-3">
@@ -750,7 +775,7 @@ export const NeuralLoungeScreen: React.FC = () => {
                                   : 'border-white/15 hover:border-amber-400/50'
                               }`}
                             >
-                              <div className="aspect-square w-full overflow-hidden bg-black relative">
+                              <div className={`${isCompactHeight && !isLandscapeWide ? 'h-16' : 'aspect-square'} w-full overflow-hidden bg-black relative`}>
                                 {item.imageUrl ? (
                                   <img
                                     src={item.imageUrl}
@@ -833,8 +858,12 @@ export const NeuralLoungeScreen: React.FC = () => {
               </>
             ) : (
               <motion.div
+                ref={outcomeRef}
                 initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
+                onAnimationComplete={() => {
+                  outcomeRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                }}
                 onClick={() => {
                   if (Date.now() - outcomeOpenedAtRef.current >= 350) {
                     nextCustomer();
@@ -872,8 +901,8 @@ export const NeuralLoungeScreen: React.FC = () => {
 
       {/* === 打烊結算 === */}
       {phase === 'summary' && (
-        <main className="relative z-20 flex-1 flex items-center justify-center px-4">
-          <div className="clip-chamfer w-full max-w-md brushed-steel border-t-4 border-amber-400 p-6 text-center space-y-4">
+        <main className="relative z-20 flex-1 min-h-0 overflow-y-auto flex px-4 py-4 safe-bottom">
+          <div className="my-auto mx-auto clip-chamfer w-full max-w-md brushed-steel border-t-4 border-amber-400 p-6 text-center space-y-4">
             <div className="font-tech text-[10px] tracking-[0.26em] text-amber-300 font-bold">
               LOUNGE SHIFT CLOSED // {expMult > 1 ? `EXP BOOST x${expMult}` : 'LISTENING CLEAR'}
             </div>

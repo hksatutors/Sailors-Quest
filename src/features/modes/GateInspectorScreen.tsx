@@ -38,6 +38,7 @@ import { useGameStore } from '../../stores/useGameStore';
 import type { GateEpisode, GateVisitorCase } from '../../types/episodes';
 import type { Operator } from '../../types/game';
 import { haptics } from '../../utils/haptics';
+import { useViewportLayout } from '../../utils/useViewportLayout';
 
 /**
  * 方向 E（商業手遊美術重製版）：N.O.A.H. 防彈玻璃安檢亭 ＋ 實體紙張戰報 ＋ 橡皮印章
@@ -63,6 +64,8 @@ export const GateInspectorScreen: React.FC = () => {
 
   const effectiveLevel = activeLaunch?.sector?.levelGroup || levelGroup || 'JS';
   const isSP = effectiveLevel === 'SP';
+  const { isLandscapeWide, isCompactHeight, isVeryShort } = useViewportLayout();
+  const feedbackRef = useRef<HTMLDivElement | null>(null);
   const isBoss = Boolean(activeLaunch?.isBossNode);
   const isRoguelite = Boolean(activeLaunch?.fromRogueliteRun && activeRun);
   const chainCount = activeLaunch?.chainCount || 0;
@@ -332,6 +335,9 @@ const findFlawWordIndex = (wordsArr: string[], flawWord?: string): number => {
       ...prev,
       { agent: currentCase.agentNameZh, note: currentCase.explanationZh, ok: isCorrectDecision },
     ]);
+    window.setTimeout(() => {
+      feedbackRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }, 60);
   };
 
   const advanceNextVisitor = () => {
@@ -519,7 +525,7 @@ const findFlawWordIndex = (wordsArr: string[], flawWord?: string): number => {
       )}
 
       {/* 極簡安檢站頂條 */}
-      <header className="relative z-30 px-4 pt-3 pb-2 safe-top flex items-center justify-between">
+      <header className={`relative z-30 shrink-0 px-4 ${isCompactHeight ? 'pt-2 pb-1' : 'pt-3 pb-2'} safe-top flex items-center justify-between`}>
         <button
           onClick={() => setView(isRoguelite ? 'starmap' : 'lobby')}
           className="inline-flex items-center gap-1.5 bg-black/60 backdrop-blur-md border border-white/15 px-3 py-1.5 text-xs font-bold text-slate-200 hover:border-sky-400"
@@ -583,15 +589,31 @@ const findFlawWordIndex = (wordsArr: string[], flawWord?: string): number => {
           onCastSkill={handleCastOperatorSkill}
         />
         {skillIntel && (
-          <div className="relative z-20 px-3 max-w-2xl w-full mx-auto">
+          <div className="relative z-20 shrink-0 px-3 max-w-2xl lg:max-w-5xl w-full mx-auto">
             <div className="bg-amber-400/15 border border-amber-400/60 px-3 py-1.5 text-[11px] font-bold text-amber-100">
               {skillIntel}
             </div>
           </div>
         )}
-        <main className="relative z-20 flex-1 flex flex-col justify-between max-w-2xl w-full mx-auto px-3 pb-4 safe-bottom overflow-hidden">
-          {/* 上半屏：強化防彈觀察窗（大半身立繪站於窗後！） */}
-          <div className="relative flex-1 min-h-[210px] max-h-[310px] border-2 border-slate-600/80 bg-black/35 overflow-hidden flex items-end justify-center shadow-[inset_0_0_40px_rgba(0,0,0,0.85)]">
+        <main
+          className={
+            isLandscapeWide
+              ? 'relative z-20 flex-1 min-h-0 max-w-5xl w-full mx-auto px-4 pb-3 safe-bottom grid grid-cols-12 gap-4 items-stretch overflow-hidden'
+              : 'relative z-20 flex-1 min-h-0 flex flex-col gap-2 max-w-2xl w-full mx-auto px-3 pb-5 safe-bottom overflow-y-auto overscroll-contain'
+          }
+        >
+          {/* 防彈觀察窗（平板橫屏自動切左欄全高；手機／短屏答完題時自動收斂高度，確保下方選項與繼續掣 100% 可見！） */}
+          <div
+            className={`relative border-2 border-slate-600/80 bg-black/35 overflow-hidden flex items-end justify-center shadow-[inset_0_0_40px_rgba(0,0,0,0.85)] ${
+              isLandscapeWide
+                ? 'col-span-5 h-full min-h-0'
+                : feedbackBanner || isVeryShort
+                ? 'shrink-0 h-[126px]'
+                : isCompactHeight
+                ? 'shrink-0 h-[168px]'
+                : 'flex-1 min-h-[155px] max-h-[260px]'
+            }`}
+          >
             {/* 垂直掃描光束 */}
             <div className="pointer-events-none absolute inset-x-0 top-0 h-14 bg-gradient-to-b from-cyan-400/20 to-transparent animate-scan-beam" />
 
@@ -656,8 +678,14 @@ const findFlawWordIndex = (wordsArr: string[], flawWord?: string): number => {
             )}
           </div>
 
-          {/* 下半屏：安檢桌面（實體微斜米色檔案紙 ＋ 立體橡皮印章） */}
-          <div className="pt-3 space-y-3">
+          {/* 下半屏／右欄：安檢桌面（實體微斜米色檔案紙 ＋ 立體橡皮印章） */}
+          <div
+            className={
+              isLandscapeWide
+                ? 'col-span-7 min-h-0 overflow-y-auto overscroll-contain flex flex-col justify-center space-y-2.5 pr-1'
+                : 'shrink-0 pt-1 space-y-2.5'
+            }
+          >
             {/* 實體紙質報告（無 AI 框感，純打字機紙紋＋迴紋針） */}
             <div className="relative -rotate-[0.4deg] paper-dossier-surface text-[#1c1917] px-4 pt-3.5 pb-4 border border-[#c8bca6]">
               <Paperclip className="absolute -top-2.5 right-5 w-6 h-6 text-slate-600 rotate-12" />
@@ -782,6 +810,7 @@ const findFlawWordIndex = (wordsArr: string[], flawWord?: string): number => {
               </div>
             ) : (
               <motion.div
+                ref={feedbackRef}
                 initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
                 onClick={() => {
@@ -822,8 +851,8 @@ const findFlawWordIndex = (wordsArr: string[], flawWord?: string): number => {
 
       {/* === 階段 2 (Boss)：向下拉動重型紅色氣密閘拉桿 === */}
       {phase === 'lever' && (
-        <main className="relative z-20 flex-1 flex items-center justify-center px-4">
-          <div className="clip-chamfer max-w-sm w-full brushed-steel border-2 border-rose-500 p-6 text-center space-y-4">
+        <main className="relative z-20 flex-1 min-h-0 overflow-y-auto flex px-4 py-4 safe-bottom">
+          <div className="my-auto mx-auto clip-chamfer max-w-sm w-full brushed-steel border-2 border-rose-500 p-6 text-center space-y-4">
             <div className="font-tech text-[10px] tracking-[0.26em] text-rose-400 font-black flex items-center justify-center gap-1.5">
               <AlertTriangle className="w-4 h-4" /> DISGUISES SHATTERED
             </div>
@@ -873,8 +902,8 @@ const findFlawWordIndex = (wordsArr: string[], flawWord?: string): number => {
 
       {/* === 階段 3：值班結算 === */}
       {phase === 'summary' && (
-        <main className="relative z-20 flex-1 flex items-center justify-center px-4">
-          <div className="clip-chamfer w-full max-w-md brushed-steel border-t-4 border-sky-400 p-6 text-center space-y-4">
+        <main className="relative z-20 flex-1 min-h-0 overflow-y-auto flex px-4 py-4 safe-bottom">
+          <div className="my-auto mx-auto clip-chamfer w-full max-w-md brushed-steel border-t-4 border-sky-400 p-6 text-center space-y-4">
             <div className="font-tech text-[10px] tracking-[0.26em] text-emerald-400 font-bold">
               AIRLOCK SECURED // {expMult > 1 ? `EXP BOOST x${expMult}` : 'GRAMMAR CLEAR'}
             </div>
