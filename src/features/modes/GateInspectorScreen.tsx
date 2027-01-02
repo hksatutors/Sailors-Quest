@@ -8,6 +8,7 @@ import {
   HelpCircle,
   Paperclip,
   ScanLine,
+  Volume2,
 } from 'lucide-react';
 import { apiClient } from '../../api/client';
 import { audioEngine } from '../../audio/audioEngine';
@@ -26,12 +27,14 @@ import {
   type SkillCutInState,
 } from '../../components/SquadSkillBar';
 import { BossFinisherOverlay } from '../../components/TactileGestures';
-import { getEnemyByMode } from '../../config/assets';
+import { getEnemyByMode, MEDIA_ASSETS } from '../../config/assets';
 import { getFullModePack } from '../../config/episodesData';
 import {
   computeSquadBuffs,
   getActiveBattleSquad,
+  getSkillCooldownTurns,
   resolveOperatorKit,
+  tickSkillCooldowns,
   type ActiveSkillMeta,
 } from '../../config/operatorSkills';
 import { useGameStore } from '../../stores/useGameStore';
@@ -60,6 +63,8 @@ export const GateInspectorScreen: React.FC = () => {
     recordMissionCompletion,
     recordEnemyKill,
     updateCoinsAndExp,
+    applyServerUserSnapshot,
+    refreshAllData,
   } = useGameStore();
 
   const effectiveLevel = activeLaunch?.sector?.levelGroup || levelGroup || 'JS';
@@ -67,6 +72,13 @@ export const GateInspectorScreen: React.FC = () => {
   const { isLandscapeWide, isCompactHeight, isVeryShort } = useViewportLayout();
   const feedbackRef = useRef<HTMLDivElement | null>(null);
   const isBoss = Boolean(activeLaunch?.isBossNode);
+
+  useEffect(() => {
+    if (isBoss) audioEngine.playDirectUrl(MEDIA_ASSETS.bossVoices.grammar, 1.0);
+    return () => {
+      audioEngine.stopVoice();
+    };
+  }, [isBoss]);
   const isRoguelite = Boolean(activeLaunch?.fromRogueliteRun && activeRun);
   const chainCount = activeLaunch?.chainCount || 0;
   const moodExpMult = user?.mood === '好有鬥志' ? 1.2 : 1.0;
@@ -121,6 +133,8 @@ export const GateInspectorScreen: React.FC = () => {
     });
     return init;
   });
+  const [skillCooldowns, setSkillCooldowns] = useState<Record<string, number>>({});
+  const [skillUsedThisTurn, setSkillUsedThisTurn] = useState(false);
   const [overdriveNext, setOverdriveNext] = useState(false);
   const [flawZoneIndices, setFlawZoneIndices] = useState<number[]>([]);
   const [skillIntel, setSkillIntel] = useState<string | null>(null);
@@ -222,7 +236,7 @@ const findFlawWordIndex = (wordsArr: string[], flawWord?: string): number => {
         const next: Record<string, number> = { ...prev };
         squad.forEach((op) => {
           const kit = resolveOperatorKit(op);
-          if (kit.active) {
+          if (kit.active && (skillCooldowns[op.cardId] || 0) <= 0) {
             next[op.cardId] = Math.min(kit.effectiveCost, (next[op.cardId] || 0) + 1 + bonusSp);
           }
         });
@@ -350,6 +364,8 @@ const findFlawWordIndex = (wordsArr: string[], flawWord?: string): number => {
     setFeedbackBanner(null);
     setFlawZoneIndices([]);
     setSkillIntel(null);
+    setSkillCooldowns((prev) => tickSkillCooldowns(prev));
+    setSkillUsedThisTurn(false);
 
     if (idx + 1 < cases.length) {
       setIdx((i) => i + 1);
@@ -361,16 +377,20 @@ const findFlawWordIndex = (wordsArr: string[], flawWord?: string): number => {
     }
   };
 
-  // ⚡ 施放幹員主動技（文法閘口專用實戰效果！）
+  // ⚡ 施放幹員主動技（具冷卻 CD ＋ 每位訪客限 1 招，防無腦連放！）
   const handleCastOperatorSkill = (op: Operator, skill: ActiveSkillMeta) => {
-    if (!currentCase || feedbackBanner) return;
+    if (!currentCase || feedbackBanner || skillUsedThisTurn) return;
+    if ((skillCooldowns[op.cardId] || 0) > 0) return;
     const kit = resolveOperatorKit(op);
     const cost = kit.effectiveCost || 2;
     if ((squadSp[op.cardId] || 0) < cost) return;
 
+    const cdTurns = getSkillCooldownTurns(skill);
     haptics.critical();
     audioEngine.playSfx('skill_cast');
     setSquadSp((prev) => ({ ...prev, [op.cardId]: Math.max(0, (prev[op.cardId] || 0) - cost) }));
+    setSkillCooldowns((prev) => ({ ...prev, [op.cardId]: cdTurns }));
+    setSkillUsedThisTurn(true);
 
     const flawIndex =
       currentCase.isImpostor && currentCase.flawWord
@@ -447,10 +467,22 @@ const findFlawWordIndex = (wordsArr: string[], flawWord?: string): number => {
           studentId: user.studentId,
           results: attemptResultsRef.current,
           missionType: 'grammar',
-          resonance: { expMult, coinMult: activeLaunch?.coinBonusMult || 1 },
+          resonance: {
+            expMult,
+            coinMult: activeLaunch?.coinBonusMult || 1,
+            isDailyShift: Boolean(activeLaunch?.isDailyShift),
+          },
           isGuest: false,
         })
-        .catch(() => {});
+        .then((res) => {
+          if (res?.updatedUser) applyServerUserSnapshot(res.updatedUser);
+          void refreshAllData();
+        })
+        .catch(() => {
+          void refreshAllData();
+        });
+    } else if (user && !user.isGuest) {
+      void refreshAllData();
     }
     setEarnedCoins(finalCoins);
     setEarnedExp(finalExp);
@@ -472,6 +504,8 @@ const findFlawWordIndex = (wordsArr: string[], flawWord?: string): number => {
       resetSp[op.cardId] = squadBuffs.startSp;
     });
     setSquadSp(resetSp);
+    setSkillCooldowns({});
+    setSkillUsedThisTurn(false);
     setOverdriveNext(false);
     setFlawZoneIndices([]);
     setSkillIntel(null);
@@ -582,6 +616,8 @@ const findFlawWordIndex = (wordsArr: string[], flawWord?: string): number => {
         <SquadSkillBar
           squad={squad}
           squadSp={squadSp}
+          skillCooldowns={skillCooldowns}
+          skillUsedThisTurn={skillUsedThisTurn}
           buffs={squadBuffs}
           shields={shields}
           overdriveNext={overdriveNext}
@@ -659,9 +695,26 @@ const findFlawWordIndex = (wordsArr: string[], flawWord?: string): number => {
             {/* 工業鋼鐵百葉氣密閘門（拘捕時轟然降落！） */}
             <AirlockShutterOverlay closed={shutterClosed} label="IMPOSTOR CONTAINED" />
 
-            {/* 窗沿對講字幕 */}
-            <div className="absolute bottom-0 inset-x-0 z-30 bg-gradient-to-t from-black/95 via-black/80 to-transparent px-4 py-2 text-xs text-slate-200 italic">
-              &ldquo;{feedbackBanner ? feedbackBanner.reaction : currentCase.agentLineEn}&rdquo;
+            {/* 窗沿對講字幕（附 ElevenLabs 真人語音播音掣！） */}
+            <div className="absolute bottom-0 inset-x-0 z-30 bg-gradient-to-t from-black/95 via-black/80 to-transparent px-4 py-2 text-xs text-slate-200 italic flex items-center justify-between gap-2">
+              <span className="truncate">&ldquo;{feedbackBanner ? feedbackBanner.reaction : currentCase.agentLineEn}&rdquo;</span>
+              <button
+                type="button"
+                onClick={() => {
+                  const spoken = feedbackBanner
+                    ? feedbackBanner.reaction
+                    : `${currentCase.agentLineEn} ${currentCase.reportSentence}`;
+                  audioEngine.playSpeechSmart(spoken, {
+                    directUrl: feedbackBanner ? undefined : currentCase.audioUrl,
+                    rate: isSP ? 0.92 : 0.98,
+                    gender: idx % 2 === 1 ? 'Male' : 'Female',
+                  });
+                }}
+                className="shrink-0 border border-sky-400/50 bg-sky-500/20 px-2 py-0.5 text-[10px] font-tech font-bold not-italic text-sky-200 hover:bg-sky-400 hover:text-slate-950 flex items-center gap-1 transition"
+                title="收聽訪客英文對白與報告朗讀"
+              >
+                <Volume2 className="w-3 h-3" /> LISTEN
+              </button>
             </div>
 
             {/* 紅綠實體印章蓋印動畫 */}
@@ -690,19 +743,34 @@ const findFlawWordIndex = (wordsArr: string[], flawWord?: string): number => {
             <div className="relative -rotate-[0.4deg] paper-dossier-surface text-[#1c1917] px-4 pt-3.5 pb-4 border border-[#c8bca6]">
               <Paperclip className="absolute -top-2.5 right-5 w-6 h-6 text-slate-600 rotate-12" />
 
-              <div className="flex items-center justify-between border-b border-[#1c1917]/20 pb-1.5 mb-2.5">
+              <div className="flex items-center justify-between border-b border-[#1c1917]/20 pb-1.5 mb-2.5 gap-2">
                 <span className="font-tech text-[9px] tracking-[0.22em] text-[#57534e] font-bold">
                   DEBRIEF LOG #{currentCase.agentCode} // SWIPE OR TAP FLAW
                 </span>
-                {taggedWordIdx !== null && !feedbackBanner && (
+                <div className="flex items-center gap-2 shrink-0">
                   <button
                     type="button"
-                    onClick={() => setTaggedWordIdx(null)}
-                    className="font-tech text-[9px] font-black text-rose-700 underline"
+                    onClick={() =>
+                      audioEngine.playSpeechSmart(currentCase.reportSentence, {
+                        rate: isSP ? 0.9 : 0.96,
+                        gender: idx % 2 === 1 ? 'Male' : 'Female',
+                      })
+                    }
+                    className="border border-[#57534e]/50 bg-[#1c1917]/10 hover:bg-[#1c1917] hover:text-amber-200 px-1.5 py-0.5 font-tech text-[9px] font-bold text-[#1c1917] inline-flex items-center gap-1 transition"
+                    title="朗讀報告句子"
                   >
-                    CLEAR MARK ({words[taggedWordIdx]})
+                    <Volume2 className="w-3 h-3" /> 朗讀
                   </button>
-                )}
+                  {taggedWordIdx !== null && !feedbackBanner && (
+                    <button
+                      type="button"
+                      onClick={() => setTaggedWordIdx(null)}
+                      className="font-tech text-[9px] font-black text-rose-700 underline"
+                    >
+                      CLEAR MARK ({words[taggedWordIdx]})
+                    </button>
+                  )}
+                </div>
               </div>
 
               {idx === 0 && !feedbackBanner && taggedWordIdx === null && (
@@ -938,7 +1006,7 @@ const findFlawWordIndex = (wordsArr: string[], flawWord?: string): number => {
               ))}
             </div>
 
-            {!isRoguelite && (
+            {!isRoguelite && !activeLaunch?.isDailyShift && (
               <button
                 onClick={triggerChainNext}
                 className="clip-chamfer-sm w-full bg-gradient-to-r from-amber-400 to-orange-400 py-3 font-display text-xs font-black text-slate-950 tracking-wider shadow-[0_0_20px_rgba(251,191,36,0.35)]"

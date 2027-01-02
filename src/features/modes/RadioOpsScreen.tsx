@@ -32,7 +32,9 @@ import { getFullModePack } from '../../config/episodesData';
 import {
   computeSquadBuffs,
   getActiveBattleSquad,
+  getSkillCooldownTurns,
   resolveOperatorKit,
+  tickSkillCooldowns,
   type ActiveSkillMeta,
 } from '../../config/operatorSkills';
 import { useGameStore } from '../../stores/useGameStore';
@@ -61,6 +63,8 @@ export const RadioOpsScreen: React.FC = () => {
     recordMissionCompletion,
     recordEnemyKill,
     updateCoinsAndExp,
+    applyServerUserSnapshot,
+    refreshAllData,
   } = useGameStore();
 
   const effectiveLevel = activeLaunch?.sector?.levelGroup || levelGroup || 'JS';
@@ -100,6 +104,8 @@ export const RadioOpsScreen: React.FC = () => {
     });
     return init;
   });
+  const [skillCooldowns, setSkillCooldowns] = useState<Record<string, number>>({});
+  const [skillUsedThisTurn, setSkillUsedThisTurn] = useState(false);
   const [overdriveNext, setOverdriveNext] = useState(false);
   const [prunedWords, setPrunedWords] = useState<string[]>([]);
   const [skillIntel, setSkillIntel] = useState<string | null>(null);
@@ -169,24 +175,21 @@ export const RadioOpsScreen: React.FC = () => {
   const currentOp = currentCrisis ? getOp(currentCrisis.operatorIndex) : null;
 
   const playCardVoice = (card: RadioWordCard) => {
-    if (card.audioUrl) {
-      audioEngine.playDirectUrl(card.audioUrl, 0.96, undefined, () =>
-        audioEngine.playTtsOrFallback(card.word, undefined, 0.92, 'Female', Boolean(user?.isGuest))
-      );
-    } else {
-      audioEngine.playTtsOrFallback(card.word, undefined, 0.92, 'Female', Boolean(user?.isGuest));
-    }
+    audioEngine.playSpeechSmart(card.word, {
+      directUrl: card.audioUrl,
+      isWord: true,
+      rate: 0.96,
+      gender: 'Female',
+    });
   };
 
   const playCrisisVoice = (crisis: RadioCrisisCall, rate = 0.98) => {
     const cleanScript = crisis.incomingLineEn.replace(/\[___\]/g, 'blank');
-    if (crisis.audioUrl) {
-      audioEngine.playDirectUrl(crisis.audioUrl, rate, undefined, () =>
-        audioEngine.playWebSpeech(cleanScript, rate, 'Female')
-      );
-    } else {
-      audioEngine.playWebSpeech(cleanScript, rate, 'Female');
-    }
+    audioEngine.playSpeechSmart(cleanScript, {
+      directUrl: crisis.audioUrl,
+      rate,
+      gender: crisis.operatorIndex % 2 === 1 ? 'Male' : 'Female',
+    });
   };
 
   const beginLiveComms = () => {
@@ -237,10 +240,22 @@ export const RadioOpsScreen: React.FC = () => {
             studentId: user.studentId,
             results: resultsArr,
             missionType: 'vocab_basic',
-            resonance: { expMult, coinMult: activeLaunch?.coinBonusMult || 1 },
+            resonance: {
+              expMult,
+              coinMult: activeLaunch?.coinBonusMult || 1,
+              isDailyShift: Boolean(activeLaunch?.isDailyShift),
+            },
             isGuest: false,
           })
-          .catch(() => {});
+          .then((res) => {
+            if (res?.updatedUser) applyServerUserSnapshot(res.updatedUser);
+            void refreshAllData();
+          })
+          .catch(() => {
+            void refreshAllData();
+          });
+      } else {
+        void refreshAllData();
       }
     }
     setEarnedCoins(finalCoins);
@@ -266,6 +281,8 @@ export const RadioOpsScreen: React.FC = () => {
       resetSp[op.cardId] = squadBuffs.startSp;
     });
     setSquadSp(resetSp);
+    setSkillCooldowns({});
+    setSkillUsedThisTurn(false);
     setOverdriveNext(false);
     setPrunedWords([]);
     setSkillIntel(null);
@@ -312,7 +329,7 @@ export const RadioOpsScreen: React.FC = () => {
       setPrunedWords([]);
       setSkillIntel(null);
 
-      // 為全體小隊充能 SP（含 SSR/SR 被動額外充能！）
+      // 為全體小隊充能 SP（冷卻中的幹員暫停充能，下一波才減 CD！）
       const bonusSp =
         ((squadBuffs.comboSpOn2 && nextCombo % 2 === 0) ? 1 : 0) +
         ((squadBuffs.extraSpEvery2Hits && nextHits % 2 === 0) ? 1 : 0);
@@ -320,7 +337,7 @@ export const RadioOpsScreen: React.FC = () => {
         const next: Record<string, number> = { ...prev };
         squad.forEach((op) => {
           const kit = resolveOperatorKit(op);
-          if (kit.active) {
+          if (kit.active && (skillCooldowns[op.cardId] || 0) <= 0) {
             next[op.cardId] = Math.min(kit.effectiveCost, (next[op.cardId] || 0) + 1 + bonusSp);
           }
         });
@@ -343,6 +360,8 @@ export const RadioOpsScreen: React.FC = () => {
       setTimeout(() => {
         setResolving(false);
         setReplyFlash(null);
+        setSkillCooldowns((prev) => tickSkillCooldowns(prev));
+        setSkillUsedThisTurn(false);
         if (isBoss) {
           const nextCleared = [...clearedChannels, targetCrisis.id];
           setClearedChannels(nextCleared);
@@ -391,16 +410,20 @@ export const RadioOpsScreen: React.FC = () => {
     }
   };
 
-  // ⚡ 施放幹員主動技（SSR / SR / R 全面落場！）
+  // ⚡ 施放幹員主動技（具冷卻 CD ＋ 每題限 1 招，防無腦連放通關！）
   const handleCastOperatorSkill = (op: Operator, skill: ActiveSkillMeta) => {
-    if (!currentCrisis || resolving) return;
+    if (!currentCrisis || resolving || skillUsedThisTurn) return;
+    if ((skillCooldowns[op.cardId] || 0) > 0) return;
     const kit = resolveOperatorKit(op);
     const cost = kit.effectiveCost || 2;
     if ((squadSp[op.cardId] || 0) < cost) return;
 
+    const cdTurns = getSkillCooldownTurns(skill);
     haptics.critical();
     audioEngine.playSfx('skill_cast');
     setSquadSp((prev) => ({ ...prev, [op.cardId]: Math.max(0, (prev[op.cardId] || 0) - cost) }));
+    setSkillCooldowns((prev) => ({ ...prev, [op.cardId]: cdTurns }));
+    setSkillUsedThisTurn(true);
 
     let effectLog = skill.descZh;
     const targetCard = episode.wordCards.find(
@@ -640,6 +663,8 @@ export const RadioOpsScreen: React.FC = () => {
         <SquadSkillBar
           squad={squad}
           squadSp={squadSp}
+          skillCooldowns={skillCooldowns}
+          skillUsedThisTurn={skillUsedThisTurn}
           buffs={squadBuffs}
           shields={shields}
           overdriveNext={overdriveNext}
@@ -967,7 +992,7 @@ export const RadioOpsScreen: React.FC = () => {
               </div>
             )}
 
-            {!isRoguelite && (
+            {!isRoguelite && !activeLaunch?.isDailyShift && (
               <button
                 onClick={triggerChainNext}
                 className="clip-chamfer-sm w-full bg-gradient-to-r from-amber-400 to-orange-400 py-3 font-display text-xs font-black text-slate-950 tracking-wider shadow-[0_0_20px_rgba(251,191,36,0.35)]"

@@ -75,6 +75,7 @@ export const LobbyScreen: React.FC = () => {
     launchMission,
     updateCoinsAndExp,
     setCoinsExact,
+    refreshUserProfile,
     showToast,
     logout,
   } = useGameStore();
@@ -101,6 +102,12 @@ export const LobbyScreen: React.FC = () => {
   useEffect(() => {
     setNavQuote(NAVIGATORS[navigatorId].quotes[0]);
   }, [navigatorId]);
+
+  // 每次返回艦橋自動於背景同步最新雲端玩家數值（信用點、EXP、每日值班令鎖定狀態，免重新登入！）
+  useEffect(() => {
+    if (!user || user.isGuest) return;
+    void refreshUserProfile();
+  }, [user?.studentId, user?.isGuest, refreshUserProfile]);
 
   // 避免四連彈窗疲勞：整個新手引導（首抽 ➔ 艦橋導覽 ➔ 首戰）期間絕不自動彈出公告／每日簽到打斷教學！
   useEffect(() => {
@@ -137,6 +144,10 @@ export const LobbyScreen: React.FC = () => {
 
   const todayStr = getTodayDateKeyHK();
   const checkedInToday = progress.attendance.dates.includes(todayStr);
+  const dailyShiftDoneToday =
+    Boolean(user.dailyShiftDoneToday) ||
+    user.dailyShiftDate === todayStr ||
+    progress.attendance.dailyShiftDate === todayStr;
   const navObj = NAVIGATORS[navigatorId];
 
   const handleTapFeaturedOp = () => {
@@ -189,14 +200,43 @@ export const LobbyScreen: React.FC = () => {
   };
 
   const handleQuickDailyShift = () => {
+    if (dailyShiftDoneToday) {
+      audioEngine.playSfx('click');
+      showToast('✅ 今日值班令已完成（每日限 1 次）！明日 00:00 重置，請繼續探索「死海星圖」各戰區！');
+      return;
+    }
     audioEngine.playSfx('click');
-    const firstSector = sectors[0];
+    const candidates: Array<{
+      mode: 'vocab' | 'grammar' | 'listening';
+      sector: (typeof sectors)[number];
+      moduleFilter: string;
+    }> = [];
+    sectors.forEach((sec) => {
+      if (sec.vocabCount > 0 || sec.vocabModules.length > 0) {
+        candidates.push({ mode: 'vocab', sector: sec, moduleFilter: sec.vocabModules[0] || '' });
+      }
+      if (sec.grammarCount > 0 || sec.grammarModules.length > 0) {
+        candidates.push({ mode: 'grammar', sector: sec, moduleFilter: sec.grammarModules[0] || '' });
+      }
+      if (!silentCommuteMode && (sec.listeningCount > 0 || sec.listeningModules.length > 0)) {
+        candidates.push({ mode: 'listening', sector: sec, moduleFilter: sec.listeningModules[0] || '' });
+      }
+    });
+    const seedStr = `${todayStr}_${user.studentId}`;
+    let seedHash = 0;
+    for (let i = 0; i < seedStr.length; i++) {
+      seedHash = (seedHash * 31 + seedStr.charCodeAt(i)) >>> 0;
+    }
+    const picked = candidates.length > 0 ? candidates[seedHash % candidates.length] : null;
+    const targetSector = picked?.sector || sectors[0];
+    const targetMode = picked?.mode || 'vocab';
     launchMission({
-      mode: 'vocab',
-      sector: firstSector,
-      nodeId: firstSector ? `${firstSector.sectorId}_daily` : 'daily_shift',
-      moduleFilter: firstSector?.vocabModules[0] || '',
-      storyIntro: firstSector?.arc?.openingBriefing,
+      mode: targetMode,
+      sector: targetSector,
+      nodeId: targetSector ? `${targetSector.sectorId}_daily_${todayStr}` : `daily_shift_${todayStr}`,
+      moduleFilter: picked?.moduleFilter || targetSector?.vocabModules[0] || '',
+      storyIntro: targetSector?.arc?.openingBriefing,
+      isDailyShift: true,
     });
   };
 
@@ -491,23 +531,28 @@ export const LobbyScreen: React.FC = () => {
               </div>
             </motion.button>
 
-            {/* 雙聯斜切副行動：今日 3 分鐘值班（未完成時高亮推薦！）＋ 每週重案組懸案 */}
+            {/* 雙聯斜切副行動：今日 3 分鐘值班（每日限 1 次，做完即鎖定防刷分！）＋ 每週重案組懸案 */}
             <div className="grid grid-cols-2 gap-2">
               <button
                 data-tour="daily-shift"
                 onClick={handleQuickDailyShift}
-                className={`clip-chamfer-sm text-left bg-[#071a20]/92 backdrop-blur-md border-l-[3px] px-3 py-2.5 hover:bg-emerald-950/60 transition flex items-center justify-between gap-2 ${
-                  !checkedInToday
-                    ? 'border-amber-400 ring-1 ring-amber-400/50 shadow-[0_0_20px_rgba(251,191,36,0.22)]'
-                    : 'border-emerald-400'
+                aria-disabled={dailyShiftDoneToday}
+                className={`clip-chamfer-sm text-left backdrop-blur-md border-l-[3px] px-3 py-2.5 transition flex items-center justify-between gap-2 ${
+                  dailyShiftDoneToday
+                    ? 'bg-emerald-950/55 border-emerald-400/70 opacity-75 cursor-not-allowed'
+                    : !checkedInToday
+                    ? 'bg-[#071a20]/92 border-amber-400 ring-1 ring-amber-400/50 shadow-[0_0_20px_rgba(251,191,36,0.22)] hover:bg-emerald-950/60'
+                    : 'bg-[#071a20]/92 border-emerald-400 hover:bg-emerald-950/60'
                 }`}
               >
                 <div className="min-w-0">
                   <div className="font-tech text-[9px] text-emerald-300 tracking-wider flex items-center gap-1">
-                    <Zap className="w-3 h-3 text-amber-300" /> {checkedInToday ? '1/1 DONE' : '推薦・3分鐘'}
+                    <Zap className="w-3 h-3 text-amber-300" /> {dailyShiftDoneToday ? '🔒 1/1 已鎖定' : '推薦・每日限1次'}
                   </div>
                   <div className="text-sm font-black text-white mt-0.5">今日值班令</div>
-                  <div className="text-[10px] text-emerald-200/80">{checkedInToday ? '紅印已蓋・續推' : '打1關蓋紅印'}</div>
+                  <div className="text-[10px] text-emerald-200/80">
+                    {dailyShiftDoneToday ? '已完成・明日00:00重置' : '隨機輪換・打1關蓋印'}
+                  </div>
                 </div>
                 {/* 今日 3 分鐘習慣目標進度環 */}
                 <div className="relative w-10 h-10 shrink-0 flex items-center justify-center">
@@ -518,15 +563,15 @@ export const LobbyScreen: React.FC = () => {
                       cy="18"
                       r="14"
                       fill="none"
-                      stroke={checkedInToday ? '#34d399' : '#fbbf24'}
+                      stroke={dailyShiftDoneToday ? '#34d399' : '#fbbf24'}
                       strokeWidth="3.5"
                       strokeLinecap="round"
                       strokeDasharray="88"
-                      strokeDashoffset={checkedInToday ? 0 : 66}
+                      strokeDashoffset={dailyShiftDoneToday ? 0 : 66}
                     />
                   </svg>
                   <span className="absolute font-tech text-[9px] font-black text-white">
-                    {checkedInToday ? '✓' : '3M'}
+                    {dailyShiftDoneToday ? '✓' : '3M'}
                   </span>
                 </div>
               </button>

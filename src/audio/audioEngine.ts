@@ -4,8 +4,47 @@
  * - 聆聽題優先直連 M 欄 audioUrl (R2 MP3)，無音檔時優雅退回 GAS ElevenLabs Base64 或 Web Speech API
  */
 
-import { API_URL, MEDIA_ASSETS, NAVIGATORS, normalizeR2Url } from '../config/assets';
+import { API_URL, MEDIA_ASSETS, NAVIGATORS, normalizeR2Url, R2_BASE } from '../config/assets';
 import type { DialogueLine } from '../types/game';
+
+/** 將單字轉為全 App 共用 R2 快取鍵（例如 evacuate -> Questions/Audio/WORD_evacuate.mp3） */
+export function buildWordR2Key(word: string): string {
+  const slug = String(word || '')
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 48);
+  return slug ? `Questions/Audio/WORD_${slug}.mp3` : '';
+}
+
+/** 將任意英文句子／對白轉為穩定 FNV-1a 雜湊 R2 快取鍵（一次 ElevenLabs 生成、全校永遠直連 CDN 秒播！） */
+export function buildTextTtsR2Key(text: string, gender: 'Male' | 'Female' = 'Female'): string {
+  const normalized = String(text || '')
+    .replace(/[\[\]]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!normalized) return '';
+  let h = 2166136261;
+  for (let i = 0; i < normalized.length; i++) {
+    h ^= normalized.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  const hex = (h >>> 0).toString(16).padStart(8, '0');
+  const gTag = gender === 'Male' ? 'M' : 'F';
+  return `Questions/Audio/TTS_${gTag}_${hex}.mp3`;
+}
+
+export interface SmartSpeechOptions {
+  directUrl?: string;
+  rate?: number;
+  gender?: 'Male' | 'Female';
+  voiceId?: string;
+  isWord?: boolean;
+  cacheKeyOverride?: string;
+  onEnded?: () => void;
+}
 
 class AudioEngine {
   private bgmEl: HTMLAudioElement | null = null;
@@ -15,6 +54,7 @@ class AudioEngine {
   private isSilentMode = false;
   private voiceSessionId = 0;
   private pendingVoiceCancel: (() => void) | null = null;
+  private r2MissCache = new Set<string>();
 
   private ensureElements() {
     if (typeof window === 'undefined') return;
@@ -297,24 +337,52 @@ class AudioEngine {
     return status === 'played';
   }
 
-  public async playTtsOrFallback(
-    text: string,
-    voiceId?: string,
-    rate = 0.96,
-    gender: 'Male' | 'Female' = 'Female',
-    isGuest = false,
-    onEnded?: () => void
-  ) {
+  /**
+   * 🎙️ 全方位 ElevenLabs 智能語音引擎（100% 優先真人配音＋R2 永久自動快取！）
+   * 1. 若有專屬 R2 MP3 (directUrl) ➔ 直接播 CDN
+   * 2. 否則先查共用快取鍵 (WORD_<slug>.mp3 / TTS_<F|M>_<hash>.mp3) ➔ 若 R2 已存直接秒播
+   * 3. 若 R2 尚無此檔 ➔ 呼叫後端 ElevenLabs (eleven_turbo_v4) 即時生成並自動存上 R2（正式學生＋訪客皆享真人聲！）
+   * 4. 僅當完全離線或 API 異常時才優雅退回瀏覽器語音
+   */
+  public async playSpeechSmart(text: string, opts: SmartSpeechOptions = {}): Promise<void> {
     const clean = String(text || '').replace(/[\[\]]/g, '').trim();
-    if (!clean || this.isSilentMode) {
+    const rate = opts.rate ?? 0.96;
+    const gender: 'Male' | 'Female' = opts.gender || 'Female';
+    const voiceId = opts.voiceId || (gender === 'Male' ? NAVIGATORS.kael.voiceId : NAVIGATORS.lyra.voiceId);
+    const onEnded = opts.onEnded;
+
+    if (this.isSilentMode) {
       onEnded?.();
       return;
     }
-    if (isGuest) {
-      this.playWebSpeech(clean, rate, gender, onEnded);
+
+    // 1) 優先播放題庫或系統指定的專屬 R2 MP3
+    const direct = normalizeR2Url(String(opts.directUrl || '').trim());
+    if (direct && direct.startsWith('http') && !direct.includes('drive.google.com')) {
+      const st = await this.playDirectUrlDetailed(direct, rate, onEnded);
+      if (st !== 'failed') return;
+    }
+
+    if (!clean) {
+      onEnded?.();
       return;
     }
+
+    // 2) 檢查標準化 R2 快取鍵（單字共用 WORD_<slug>.mp3，句子共用 TTS_<F|M>_<hash>.mp3）
+    const cacheKey = opts.cacheKeyOverride || (opts.isWord ? buildWordR2Key(clean) : buildTextTtsR2Key(clean, gender));
+    if (cacheKey && !this.r2MissCache.has(cacheKey)) {
+      const cachedUrl = `${R2_BASE}/${cacheKey}`;
+      if (cachedUrl !== direct) {
+        const st = await this.playDirectUrlDetailed(cachedUrl, rate, onEnded);
+        if (st !== 'failed') return;
+        this.r2MissCache.add(cacheKey);
+      }
+    }
+
+    // 3) 呼叫後端 ElevenLabs (eleven_turbo_v4) 即時合成並自動永久寫入 R2 快取！
     this.ensureElements();
+    this.stopVoice();
+    const mySession = this.voiceSessionId;
     this.duckBgm();
     try {
       const res = await fetch(API_URL, {
@@ -323,25 +391,62 @@ class AudioEngine {
         body: JSON.stringify({
           action: 'tts',
           text: clean,
-          voiceId: voiceId || NAVIGATORS.lyra.voiceId,
+          voiceId,
+          cacheKey: cacheKey || undefined,
         }),
       });
+      if (mySession !== this.voiceSessionId) return;
       const data = await res.json();
-      if (data?.success && data.audioBase64 && this.voiceEl) {
+      if (mySession !== this.voiceSessionId) return;
+
+      if (data?.success && (data.audioUrl || data.audioBase64) && this.voiceEl) {
+        if (cacheKey && data.audioUrl) {
+          this.r2MissCache.delete(cacheKey);
+        }
+        const srcUrl = data.audioBase64 || normalizeR2Url(String(data.audioUrl));
         this.voiceEl.removeAttribute('crossorigin');
-        this.voiceEl.src = data.audioBase64;
+        this.voiceEl.src = srcUrl;
         this.voiceEl.playbackRate = rate;
         this.voiceEl.onended = () => {
+          if (mySession !== this.voiceSessionId) return;
           this.unduckBgm();
           onEnded?.();
         };
+        this.voiceEl.onerror = () => {
+          if (mySession !== this.voiceSessionId) return;
+          this.unduckBgm();
+          this.playWebSpeech(clean, rate, gender, onEnded);
+        };
         await this.voiceEl.play();
+        if (mySession === this.voiceSessionId && this.voiceEl) {
+          this.voiceEl.playbackRate = rate;
+        }
         return;
       }
     } catch {
-      // Fall through to native Web Speech API
+      // Offline / network error -> graceful fallback below
     }
+    if (mySession !== this.voiceSessionId) return;
     this.playWebSpeech(clean, rate, gender, onEnded);
+  }
+
+  public async playTtsOrFallback(
+    text: string,
+    voiceId?: string,
+    rate = 0.96,
+    gender: 'Male' | 'Female' = 'Female',
+    _isGuest = false,
+    onEnded?: () => void
+  ) {
+    const clean = String(text || '').trim();
+    const isSingleWord = /^[A-Za-z'-]{2,32}$/.test(clean);
+    return this.playSpeechSmart(clean, {
+      voiceId,
+      rate,
+      gender,
+      isWord: isSingleWord,
+      onEnded,
+    });
   }
 
   public playNavigatorClip(navId: 'lyra' | 'kael', quoteIdx?: number, isGuest = false) {
@@ -353,7 +458,7 @@ class AudioEngine {
     return q;
   }
 
-  // 💾 Listening 專用：優先播 M 欄 R2 MP3 ➔ 只有真正無檔/404 失敗才退回 Web Speech（絕不因自動播放攔截或切歌誤播機械音！）
+  // 💾 Listening 專用：優先播 M 欄 R2 MP3 ➔ 無預錄時自動升級走 ElevenLabs R2 快取合成（絕不輕易退回機械音！）
   public async playListeningTrack(
     audioUrl: string | undefined,
     dialogue: DialogueLine[],
@@ -366,7 +471,7 @@ class AudioEngine {
       onEnded?.();
       return;
     }
-    const cleanUrl = String(audioUrl || '').trim();
+    const cleanUrl = normalizeR2Url(String(audioUrl || '').trim());
     if (cleanUrl && cleanUrl.startsWith('http') && !cleanUrl.includes('drive.google.com')) {
       onSourceChange?.('r2');
       const status = await this.playDirectUrlDetailed(cleanUrl, rate, onEnded);
@@ -382,7 +487,9 @@ class AudioEngine {
       .filter(Boolean)
       .join('. ');
     if (fullScript) {
-      this.playWebSpeech(fullScript, rate, 'Female', onEnded);
+      const firstRole = String(dialogue[0]?.role || 'Female').toLowerCase();
+      const gender: 'Male' | 'Female' = firstRole.includes('m') && !firstRole.includes('f') ? 'Male' : 'Female';
+      await this.playSpeechSmart(fullScript, { rate, gender, onEnded });
     } else {
       onEnded?.();
     }

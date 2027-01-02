@@ -79,6 +79,7 @@ export interface ActiveMissionLaunch {
   startWithShield?: boolean;
   startWithExtraSp?: number;
   fromRogueliteRun?: boolean;
+  isDailyShift?: boolean;
 }
 
 function getHkDateKey(offsetDays = 0): string {
@@ -186,6 +187,8 @@ interface GameStoreState {
   logout: () => void;
 
   refreshAllData: () => Promise<void>;
+  refreshUserProfile: () => Promise<void>;
+  applyServerUserSnapshot: (snapshot?: Partial<UserData> | null) => void;
   launchMission: (launch: ActiveMissionLaunch) => void;
 
   // Roguelite Run Actions
@@ -552,17 +555,55 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     });
   },
 
+  applyServerUserSnapshot: (snapshot) => {
+    const u = get().user;
+    if (!u || !snapshot || u.isGuest) return;
+    set({
+      user: {
+        ...u,
+        name: snapshot.name ?? u.name,
+        class: snapshot.class ?? u.class,
+        coins: typeof snapshot.coins === 'number' ? snapshot.coins : u.coins,
+        totalExp: typeof snapshot.totalExp === 'number' ? snapshot.totalExp : u.totalExp,
+        weeklyExp: typeof snapshot.weeklyExp === 'number' ? snapshot.weeklyExp : u.weeklyExp,
+        totalQuestions: typeof snapshot.totalQuestions === 'number' ? snapshot.totalQuestions : u.totalQuestions,
+        weeklyQuestions: typeof snapshot.weeklyQuestions === 'number' ? snapshot.weeklyQuestions : u.weeklyQuestions,
+        totalMissions: typeof snapshot.totalMissions === 'number' ? snapshot.totalMissions : u.totalMissions,
+        weeklyMissions: typeof snapshot.weeklyMissions === 'number' ? snapshot.weeklyMissions : u.weeklyMissions,
+        tutorialCompleted:
+          typeof snapshot.tutorialCompleted === 'boolean' ? snapshot.tutorialCompleted : u.tutorialCompleted,
+        dailyShiftDate: snapshot.dailyShiftDate ?? u.dailyShiftDate,
+        dailyShiftDoneToday:
+          typeof snapshot.dailyShiftDoneToday === 'boolean' ? snapshot.dailyShiftDoneToday : u.dailyShiftDoneToday,
+      },
+    });
+  },
+
+  refreshUserProfile: async () => {
+    const user = get().user;
+    if (!user || user.isGuest) return;
+    const res = await apiClient.fetchPlayerProfile(user.studentId, false);
+    if (res.success && res.data) {
+      get().applyServerUserSnapshot(res.data);
+    }
+  },
+
   refreshAllData: async () => {
     const user = get().user;
     if (!user) return;
     const isGuest = Boolean(user.isGuest);
-    const [pool, squadRes, sectorRes, remoteProg, events] = await Promise.all([
+    const [pool, squadRes, sectorRes, remoteProg, events, profileRes] = await Promise.all([
       apiClient.fetchOperatorPool(isGuest),
       apiClient.fetchSquadAndInventory(user.studentId, isGuest),
       apiClient.fetchUnlockedSectors(user.studentId, isGuest),
       apiClient.fetchPlayerProgress(user.studentId, isGuest),
       apiClient.fetchLiveEvents(isGuest),
+      apiClient.fetchPlayerProfile(user.studentId, isGuest),
     ]);
+
+    if (profileRes?.success && profileRes.data) {
+      get().applyServerUserSnapshot(profileRes.data);
+    }
 
     const mergedProg = remoteProg || get().progress;
     if (!mergedProg.featuredOperatorId && squadRes.inventory.length > 0) {
@@ -903,6 +944,21 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   recordMissionCompletion: ({ sectorId, nodeId, accuracy, isBoss, nemesisCleared = 0, freeCommandPassed = false, bountyCleared = false }) => {
     get().markDailyAttendance();
     const prog = structuredClone(get().progress);
+    const launchForDaily = get().activeLaunch;
+    const todayKey = getHkDateKey(0);
+    if (launchForDaily?.isDailyShift) {
+      prog.attendance.dailyShiftDate = todayKey;
+      const curUser = get().user;
+      if (curUser) {
+        set({
+          user: {
+            ...curUser,
+            dailyShiftDate: todayKey,
+            dailyShiftDoneToday: true,
+          },
+        });
+      }
+    }
     const stats = prog.achievements.stats;
     stats.totalShifts = (stats.totalShifts || 0) + 1;
     if (accuracy >= 100) stats.perfectStrikes = (stats.perfectStrikes || 0) + 1;

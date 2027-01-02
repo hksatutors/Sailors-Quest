@@ -17,7 +17,7 @@ export const ArchiveAndExamScreen: React.FC = () => {
   const [tab, setTab] = useState<'exam' | 'compendium'>('exam');
   const [loading, setLoading] = useState(true);
   const [vocabCards, setVocabCards] = useState<
-    Array<{ id: string; theme: string; word: string; pos: string; root: string; meaning: string; collocation: string; example: string; isNemesis: boolean }>
+    Array<{ id: string; theme: string; word: string; pos: string; root: string; meaning: string; collocation: string; example: string; audioUrl?: string; isNemesis: boolean }>
   >([]);
   const [grammarNotes, setGrammarNotes] = useState<
     Array<{ id: string; theme: string; topic: string; question: string; answer: string; explanation: string }>
@@ -168,9 +168,15 @@ export const ArchiveAndExamScreen: React.FC = () => {
                     type="button"
                     onClick={(e) => {
                       e.stopPropagation();
-                      audioEngine.playTtsOrFallback(activeCard.word, undefined, 0.9, 'Female', Boolean(user?.isGuest));
+                      audioEngine.playSpeechSmart(activeCard.word, {
+                        directUrl: activeCard.audioUrl,
+                        isWord: true,
+                        rate: 0.94,
+                        gender: 'Female',
+                      });
                     }}
-                    className="absolute top-3 right-3 border border-cyan-400/50 bg-cyan-500/15 p-2 text-cyan-300"
+                    className="absolute top-3 right-3 border border-cyan-400/50 bg-cyan-500/15 p-2 text-cyan-300 hover:bg-cyan-400 hover:text-slate-950 transition"
+                    title="播放單字發音"
                   >
                     <Volume2 className="w-4 h-4" />
                   </button>
@@ -196,8 +202,22 @@ export const ArchiveAndExamScreen: React.FC = () => {
                       {activeCard.root && <div className="text-xs text-cyan-200">🧬 詞根：{activeCard.root}</div>}
                       {activeCard.collocation && <div className="text-xs text-slate-300">🔗 搭配：{activeCard.collocation}</div>}
                       {activeCard.example && (
-                        <div className="text-xs italic text-slate-200 bg-black/45 p-2.5 border-l-2 border-amber-400 mt-1">
-                          &ldquo;{parseExample(activeCard.example)}&rdquo;
+                        <div className="text-xs italic text-slate-200 bg-black/45 p-2.5 border-l-2 border-amber-400 mt-1 flex items-center justify-between gap-2 text-left">
+                          <span>&ldquo;{parseExample(activeCard.example)}&rdquo;</span>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              audioEngine.playSpeechSmart(parseExample(activeCard.example), {
+                                rate: 0.96,
+                                gender: 'Female',
+                              });
+                            }}
+                            className="shrink-0 border border-amber-400/50 bg-amber-400/15 p-1.5 text-amber-300 hover:bg-amber-400 hover:text-slate-950 transition"
+                            title="播放例句發音"
+                          >
+                            <Volume2 className="w-3.5 h-3.5" />
+                          </button>
                         </div>
                       )}
                     </div>

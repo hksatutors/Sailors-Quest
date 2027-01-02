@@ -39,23 +39,37 @@ function markSpSkillHintSeen(studentId: string) {
 export const SquadSkillBar: React.FC<{
   squad: Operator[];
   squadSp: Record<string, number>;
+  skillCooldowns?: Record<string, number>;
+  skillUsedThisTurn?: boolean;
   buffs: ComputedSquadBuffs;
   shields: number;
   overdriveNext: boolean;
   disabled?: boolean;
   onCastSkill: (op: Operator, skill: ActiveSkillMeta) => void;
-}> = ({ squad, squadSp, buffs, shields, overdriveNext, disabled = false, onCastSkill }) => {
+}> = ({
+  squad,
+  squadSp,
+  skillCooldowns = {},
+  skillUsedThisTurn = false,
+  buffs,
+  shields,
+  overdriveNext,
+  disabled = false,
+  onCastSkill,
+}) => {
   const studentId = useGameStore((s) => s.user?.studentId || 'GUEST_DEMO');
   const [hintDismissed, setHintDismissed] = useState(() => hasSeenSpSkillHint(studentId));
 
   if (!squad || squad.length === 0) return null;
 
-  const firstReadyOp = !disabled
-    ? squad.slice(0, 5).find((op) => {
-        const kit = resolveOperatorKit(op);
-        return Boolean(kit.active) && (squadSp[op.cardId] || 0) >= (kit.effectiveCost || 2);
-      }) || null
-    : null;
+  const firstReadyOp =
+    !disabled && !skillUsedThisTurn
+      ? squad.slice(0, 5).find((op) => {
+          const kit = resolveOperatorKit(op);
+          const cd = skillCooldowns[op.cardId] || 0;
+          return Boolean(kit.active) && cd <= 0 && (squadSp[op.cardId] || 0) >= (kit.effectiveCost || 2);
+        }) || null
+      : null;
   const showSpHint = Boolean(firstReadyOp) && !hintDismissed;
 
   const dismissSpHint = () => {
@@ -106,9 +120,11 @@ export const SquadSkillBar: React.FC<{
           {squad.slice(0, 5).map((op, idx) => {
             const kit = resolveOperatorKit(op);
             const sp = squadSp[op.cardId] || 0;
+            const cd = skillCooldowns[op.cardId] || 0;
             const hasActive = Boolean(kit.active);
             const cost = kit.effectiveCost || 2;
-            const ready = hasActive && sp >= cost && !disabled;
+            const spFull = hasActive && sp >= cost;
+            const ready = spFull && cd <= 0 && !skillUsedThisTurn && !disabled;
             const isLeader = idx === 0 && Boolean(kit.leaderAura);
 
             const rarityRing =
@@ -131,7 +147,11 @@ export const SquadSkillBar: React.FC<{
                 }}
                 title={
                   kit.active
-                    ? `${op.nameZh}｜主動：${kit.active.nameZh} (${sp}/${cost} SP) — ${kit.active.descZh}`
+                    ? cd > 0
+                      ? `${op.nameZh}｜技能冷卻中（尚餘 ${cd} 回合）`
+                      : skillUsedThisTurn
+                      ? `${op.nameZh}｜本題已施放過主動技，下一題可再用`
+                      : `${op.nameZh}｜主動：${kit.active.nameZh} (${sp}/${cost} SP) — ${kit.active.descZh}`
                     : kit.passive
                     ? `${op.nameZh}｜常駐被動：${kit.passive.nameZh} — ${kit.passive.descZh}`
                     : op.nameZh
@@ -139,6 +159,8 @@ export const SquadSkillBar: React.FC<{
                 className={`relative w-10 h-10 sm:w-11 sm:h-11 shrink-0 border overflow-hidden transition bg-slate-950 ${
                   ready
                     ? 'border-amber-300 ring-2 ring-amber-400/70 shadow-[0_0_16px_rgba(251,191,36,0.65)] scale-[1.04] cursor-pointer active:scale-95'
+                    : cd > 0
+                    ? 'border-slate-700 opacity-55 grayscale-[45%] cursor-not-allowed'
                     : `${rarityRing} ${hasActive ? 'opacity-80' : 'opacity-90 cursor-default'}`
                 }`}
               >
@@ -171,17 +193,27 @@ export const SquadSkillBar: React.FC<{
                   {op.rarity}
                 </span>
 
-                {/* 底部狀態條：主動技 SP 條 ／ SR 常駐被動標記 */}
+                {/* 底部狀態條：冷卻 CD ／ 本題已放 ／ 主動技 SP 條 ／ SR 常駐被動標記 */}
                 {hasActive ? (
-                  <div
-                    className={`absolute inset-x-0 bottom-0 px-0.5 py-0.5 text-center font-tech text-[8px] font-black leading-none ${
-                      ready
-                        ? 'bg-amber-400 text-slate-950 animate-pulse'
-                        : 'bg-black/85 text-cyan-200'
-                    }`}
-                  >
-                    {ready ? '⚡發動' : `SP ${Math.min(sp, cost)}/${cost}`}
-                  </div>
+                  cd > 0 ? (
+                    <div className="absolute inset-x-0 bottom-0 px-0.5 py-0.5 text-center font-tech text-[8px] font-black leading-none bg-slate-900/95 text-slate-300 border-t border-slate-600/60">
+                      CD {cd}
+                    </div>
+                  ) : spFull && skillUsedThisTurn ? (
+                    <div className="absolute inset-x-0 bottom-0 px-0.5 py-0.5 text-center font-tech text-[7px] font-black leading-none bg-slate-900/95 text-amber-200/80">
+                      本題已放
+                    </div>
+                  ) : (
+                    <div
+                      className={`absolute inset-x-0 bottom-0 px-0.5 py-0.5 text-center font-tech text-[8px] font-black leading-none ${
+                        ready
+                          ? 'bg-amber-400 text-slate-950 animate-pulse'
+                          : 'bg-black/85 text-cyan-200'
+                      }`}
+                    >
+                      {ready ? '⚡發動' : `SP ${Math.min(sp, cost)}/${cost}`}
+                    </div>
+                  )
                 ) : (
                   <div className="absolute inset-x-0 bottom-0 px-0.5 py-0.5 text-center font-tech text-[7px] font-black leading-none bg-purple-950/90 text-purple-200 flex items-center justify-center gap-0.5">
                     <Sparkles className="w-2 h-2 shrink-0" /> 被動

@@ -29,6 +29,21 @@ export interface ActiveSkillMeta {
   baseCost: number;
 }
 
+/** ⏳ 幹員主動技冷卻回合數（防無腦連放：破防直擊 CD 3 題，其餘戰術技 CD 2 題，冷卻中不充能 SP） */
+export function getSkillCooldownTurns(skill: ActiveSkillMeta): number {
+  if (skill.kind === 'SNIPE_SOLVE') return 3;
+  return 2;
+}
+
+/** 每推進 1 題／波次，將所有冷卻中幹員 CD - 1 */
+export function tickSkillCooldowns(prev: Record<string, number>): Record<string, number> {
+  const next: Record<string, number> = {};
+  for (const [id, cd] of Object.entries(prev)) {
+    if (cd > 1) next[id] = cd - 1;
+  }
+  return next;
+}
+
 export interface PassiveSkillMeta {
   code: string;
   nameZh: string;

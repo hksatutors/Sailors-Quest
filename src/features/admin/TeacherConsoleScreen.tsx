@@ -30,6 +30,7 @@ import {
 import {
   apiClient,
   type AdminOverviewData,
+  type AudioAuditSheetName,
   type DemoAudioAuditResult,
   type ListeningAudioAuditResult,
 } from '../../api/client';
@@ -225,13 +226,13 @@ export const TeacherConsoleScreen: React.FC = () => {
   const [audioAudit, setAudioAudit] = useState<ListeningAudioAuditResult | null>(null);
   const [audioAuditError, setAudioAuditError] = useState<string>('');
   const [auditingAudio, setAuditingAudio] = useState(false);
-  const [audioSheetFilter, setAudioSheetFilter] = useState<'ALL' | 'Lounge_Orders' | 'Listening_Pool' | 'Weekly_Cases'>('ALL');
+  const [audioSheetFilter, setAudioSheetFilter] = useState<'ALL' | AudioAuditSheetName>('ALL');
   const [includeLegacyListening, setIncludeLegacyListening] = useState(false);
   const [backfillingAudio, setBackfillingAudio] = useState(false);
   const [demoAudioAudit, setDemoAudioAudit] = useState<DemoAudioAuditResult | null>(null);
   const [demoAudioError, setDemoAudioError] = useState<string>('');
   const [auditingDemoAudio, setAuditingDemoAudio] = useState(false);
-  const [demoAudioScope, setDemoAudioScope] = useState<'ALL' | 'SP' | 'JS' | 'HS'>('ALL');
+  const [demoAudioScope, setDemoAudioScope] = useState<'ALL' | 'SP' | 'JS' | 'HS' | 'SYS'>('ALL');
   const [generatingDemoAudio, setGeneratingDemoAudio] = useState(false);
 
   // Tab 3: Pre-class report & WhatsApp / Push filters
@@ -1661,7 +1662,7 @@ export const TeacherConsoleScreen: React.FC = () => {
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <div className="font-tech text-[10px] tracking-[0.22em] text-emerald-300 font-bold flex items-center gap-1.5">
-                      <Volume2 className="w-3.5 h-3.5" /> ELEVENLABS AUDIO AUDITOR // 正式題庫 ＋ 3.0 DEMO 實時檢測與補生
+                      <Volume2 className="w-3.5 h-3.5" /> ELEVENLABS TURBO V4 STUDIO // 全方位題庫 ＋ 系統 56 段配音實查與一鍵補生
                     </div>
                     <div className="flex flex-wrap gap-1.5 mt-2">
                       <button
@@ -1673,7 +1674,7 @@ export const TeacherConsoleScreen: React.FC = () => {
                             : 'border-white/15 bg-black/50 text-slate-300 hover:border-emerald-400/50'
                         }`}
                       >
-                        📚 3.0 正式題庫（Lounge / Cases）
+                        📚 全方位題庫（生字 / 無線電 / 閘口 / 調配 / 重案）
                       </button>
                       <button
                         type="button"
@@ -1684,7 +1685,7 @@ export const TeacherConsoleScreen: React.FC = () => {
                             : 'border-white/15 bg-black/50 text-slate-300 hover:border-amber-400/50'
                         }`}
                       >
-                        🎙️ 3.0 訪客試玩 Demo 音檔實查（48 段 R2 檢測）
+                        🎙️ 試玩 Demo ＋ 成語 ＋ Boss 挑釁（56 段 R2 檢測）
                       </button>
                     </div>
                   </div>
@@ -1737,7 +1738,7 @@ export const TeacherConsoleScreen: React.FC = () => {
                         className="inline-flex items-center gap-1.5 border border-amber-400 bg-amber-500/15 hover:bg-amber-500/25 px-3.5 py-2 font-tech text-xs font-black text-amber-200 disabled:opacity-45 transition"
                       >
                         <Search className="w-3.5 h-3.5" />
-                        {auditingDemoAudio ? '實時檢查 R2 中...' : '實時檢查 48 段 Demo R2 音檔'}
+                        {auditingDemoAudio ? '實時檢查 R2 中...' : '實時檢查 56 段固定／試玩 R2 音檔'}
                       </button>
 
                       {demoAudioAudit && demoAudioAudit.totalMissing > 0 && (
@@ -1772,11 +1773,11 @@ export const TeacherConsoleScreen: React.FC = () => {
                 {audioAuditMode === 'pool' ? (
                   !audioAudit ? (
                     <div className="bg-black/45 border border-white/10 px-4 py-3 text-xs text-slate-300">
-                      按右上角「<strong className="text-emerald-300">立即掃描 3.0 題庫音檔</strong>」，專注掃描 <code className="text-amber-300">Lounge_Orders</code> 同 <code className="text-rose-300">Weekly_Cases</code> 缺 R2 音檔嘅題目（預設自動排除已停用嘅舊 <code className="text-slate-400">Listening_Pool</code>，免干擾同慳配額）。
+                      按右上角「<strong className="text-emerald-300">立即掃描 3.0 題庫音檔</strong>」，全面掃描 <code className="text-cyan-300">Vocab_Pool</code>、<code className="text-sky-300">Radio_Ops</code>、<code className="text-purple-300">Gate_Reports</code>、<code className="text-amber-300">Lounge_Orders</code> 同 <code className="text-rose-300">Weekly_Cases</code> 所有未生成 ElevenLabs (<code className="text-emerald-300">eleven_turbo_v4</code>) 語音嘅題目與單字！
                     </div>
                   ) : (
                     <div className="space-y-3">
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
                         {audioAudit.summary.map((s) => {
                           const need = s.missing + s.driveOnly;
                           const active = audioSheetFilter === s.sheetName;
@@ -1868,11 +1869,11 @@ export const TeacherConsoleScreen: React.FC = () => {
                   )
                 ) : !demoAudioAudit ? (
                   <div className="bg-black/45 border border-white/10 px-4 py-3 text-xs text-slate-300">
-                    按右上角「<strong className="text-amber-300">實時檢查 30 段 Demo R2 音檔</strong>」，系統會向 Cloudflare R2 直接發送 HEAD 實查全部 <strong>SP / JS / HS</strong> 訪客試玩音檔（12 段無線電生字 ＋ 15 段深夜調配室 ＋ 3 段重案組口供），一眼睇清邊幾段已上 R2 (200) 定未生成 (404)，再按一鍵補齊！
+                    按右上角「<strong className="text-amber-300">實時檢查 56 段固定／試玩 R2 音檔</strong>」，系統會直接向 Cloudflare R2 實查全部 <strong>SP / JS / HS 訪客試玩（48 段）＋ 登入成語（5 段）＋ 3 隻戰區 Boss 挑釁配音（3 段）</strong>，一鍵使用 <code className="text-emerald-300">eleven_turbo_v4</code> 全部補齊！
                   </div>
                 ) : (
                   <div className="space-y-3">
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                       {demoAudioAudit.byLevel.map((lv) => {
                         const active = demoAudioScope === lv.level;
                         return (
@@ -1889,7 +1890,13 @@ export const TeacherConsoleScreen: React.FC = () => {
                             }`}
                           >
                             <div className="font-tech text-[10px] text-slate-300 font-bold">
-                              {lv.level === 'SP' ? '高小 SP 試玩音檔' : lv.level === 'JS' ? '初中 JS 試玩音檔' : '高中 HS 試玩音檔'}
+                              {lv.level === 'SP'
+                                ? '高小 SP 試玩'
+                                : lv.level === 'JS'
+                                ? '初中 JS 試玩'
+                                : lv.level === 'HS'
+                                ? '高中 HS 試玩'
+                                : '系統 SYS（成語＋Boss）'}
                             </div>
                             <div className="flex items-baseline justify-between mt-1.5">
                               <span className="font-display text-lg font-black text-white">

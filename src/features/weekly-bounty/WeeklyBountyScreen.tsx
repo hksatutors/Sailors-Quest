@@ -31,7 +31,7 @@ import { haptics } from '../../utils/haptics';
  * - Act 3：《逆轉裁判》式大半身嫌犯對峙大特寫＋底部劇院口供框＋全屏 OBJECTION! 拍案處決（零原生 Emoji！）
  */
 export const WeeklyBountyScreen: React.FC = () => {
-  const { user, levelGroup, inventory, setView, updateCoinsAndExp, recordMissionCompletion, showToast } = useGameStore();
+  const { user, levelGroup, inventory, setView, updateCoinsAndExp, recordMissionCompletion, refreshAllData, showToast } = useGameStore();
   const [loading, setLoading] = useState(true);
   const [weekKey, setWeekKey] = useState('');
   const [completed, setCompleted] = useState(false);
@@ -85,11 +85,12 @@ export const WeeklyBountyScreen: React.FC = () => {
   const hasFaction = (key: 'URC' | 'Guild' | 'Prometheus') => inventory.some((o) => o.factionKey === key);
 
   const playHotspotWord = (word: string, audioUrl?: string) => {
-    if (audioUrl) {
-      audioEngine.playDirectUrl(audioUrl, 0.96, undefined, () => audioEngine.playWebSpeech(word, 0.94));
-    } else {
-      audioEngine.playWebSpeech(word, 0.94);
-    }
+    audioEngine.playSpeechSmart(word, {
+      directUrl: audioUrl,
+      isWord: true,
+      rate: 0.96,
+      gender: 'Female',
+    });
   };
 
   const handleInspectHotspot = (hid: string, word: string, audioUrl?: string) => {
@@ -119,13 +120,11 @@ export const WeeklyBountyScreen: React.FC = () => {
 
   const playSuspectTestimony = () => {
     const full = caseData.testimony.map((t) => t.textEn).join('. ');
-    if (caseData.testimonyAudioUrl) {
-      audioEngine.playDirectUrl(caseData.testimonyAudioUrl, 1.0, undefined, () =>
-        audioEngine.playWebSpeech(full, 0.94, 'Male')
-      );
-    } else {
-      audioEngine.playWebSpeech(full, 0.94, 'Male');
-    }
+    audioEngine.playSpeechSmart(full, {
+      directUrl: caseData.testimonyAudioUrl,
+      rate: 1.0,
+      gender: 'Male',
+    });
   };
 
   const handleObjection = async () => {
@@ -185,6 +184,9 @@ export const WeeklyBountyScreen: React.FC = () => {
         updateCoinsAndExp(res.earnedCoins || coins, res.earnedExp || exp);
         setEarnedReward({ coins: res.earnedCoins || coins, exp: res.earnedExp || exp });
         recordMissionCompletion({ accuracy: acc, bountyCleared: true });
+        if (!user.isGuest) {
+          void refreshAllData();
+        }
         if (user.isGuest) {
           try {
             localStorage.setItem(`noah3_weekly_done_${user.studentId}_${weekKey || caseData.weekKey}`, 'true');
@@ -674,7 +676,11 @@ export const WeeklyBountyScreen: React.FC = () => {
                         onClick={() => {
                           haptics.tap();
                           setPickedLineId(line.id);
-                          audioEngine.playWebSpeech(line.textEn, 0.94, 'Male');
+                          audioEngine.playSpeechSmart(line.textEn, {
+                            directUrl: line.audioUrl,
+                            rate: 0.96,
+                            gender: 'Male',
+                          });
                         }}
                         className={`w-full text-left px-3.5 py-2.5 border-l-4 transition ${
                           selected

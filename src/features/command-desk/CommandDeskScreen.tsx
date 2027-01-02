@@ -33,6 +33,7 @@ import {
   MEDIA_ASSETS,
   STANCE_CONFIG,
 } from '../../config/assets';
+import { tickSkillCooldowns } from '../../config/operatorSkills';
 import { TACTICAL_RELICS, type RelicId } from '../../config/roguelite';
 import { useGameStore } from '../../stores/useGameStore';
 import type { CombatStance, DialogueLine, Operator, QuestionItem } from '../../types/game';
@@ -63,6 +64,8 @@ export const CommandDeskScreen: React.FC = () => {
     completeRunCombatNode,
     updateCoinsAndExp,
     consumeOverclockChip,
+    applyServerUserSnapshot,
+    refreshAllData,
     showToast,
   } = useGameStore();
 
@@ -94,6 +97,8 @@ export const CommandDeskScreen: React.FC = () => {
   const [results, setResults] = useState<AnswerRecord[]>([]);
   const [bonusCoins, setBonusCoins] = useState(0);
   const [squadSp, setSquadSp] = useState<Record<string, number>>({});
+  const [skillCooldowns, setSkillCooldowns] = useState<Record<string, number>>({});
+  const [skillUsedThisTurn, setSkillUsedThisTurn] = useState(false);
   const [prunedOptions, setPrunedOptions] = useState<string[]>([]);
   const [skillHint, setSkillHint] = useState<string | null>(null);
   const [relicFlash, setRelicFlash] = useState<string | null>(null);
@@ -436,10 +441,15 @@ export const CommandDeskScreen: React.FC = () => {
       setSquadSp((prev) => {
         const next = { ...prev };
         battleSquad.forEach((op) => {
-          next[op.cardId] = Math.min(op.chargeCost, (next[op.cardId] || 0) + spGain);
+          if ((skillCooldowns[op.cardId] || 0) <= 0) {
+            next[op.cardId] = Math.min(op.chargeCost, (next[op.cardId] || 0) + spGain);
+          }
         });
         if (hasRelic('super_battery') && nextStreak % 2 === 0 && battleSquad.length > 0) {
-          const lucky = battleSquad[Math.floor(Math.random() * battleSquad.length)];
+          const readyPool = battleSquad.filter((op) => (skillCooldowns[op.cardId] || 0) <= 0);
+          const lucky = (readyPool.length > 0 ? readyPool : battleSquad)[
+            Math.floor(Math.random() * Math.max(1, readyPool.length || battleSquad.length))
+          ];
           next[lucky.cardId] = lucky.chargeCost;
           triggerRelicNotice(`🔋 超導電池觸發！${lucky.nameZh} SP 直接回滿！`);
         }
@@ -492,6 +502,15 @@ export const CommandDeskScreen: React.FC = () => {
 
   const castOperatorSkill = (op: Operator) => {
     if (locked || !parsedQ) return;
+    const cd = skillCooldowns[op.cardId] || 0;
+    if (cd > 0) {
+      showToast(`⏳ ${op.nameZh} 技能冷卻中（尚餘 ${cd} 回合）`);
+      return;
+    }
+    if (skillUsedThisTurn) {
+      showToast('⚠️ 本題已施放過主動技，下一題可再使用！');
+      return;
+    }
     const curSp = squadSp[op.cardId] || 0;
     if (curSp < op.chargeCost) {
       showToast(`⚡ ${op.nameZh} SP 充能中 (${curSp}/${op.chargeCost})：${FACTION_META[op.factionKey].dossierAbility}`);
@@ -500,6 +519,8 @@ export const CommandDeskScreen: React.FC = () => {
     haptics.critical();
     audioEngine.playSfx('skill_cast');
     setSquadSp((prev) => ({ ...prev, [op.cardId]: 0 }));
+    setSkillCooldowns((prev) => ({ ...prev, [op.cardId]: op.factionKey === 'Guild' ? 3 : 2 }));
+    setSkillUsedThisTurn(true);
     setCutinOp(op);
     setTimeout(() => setCutinOp(null), 1150);
 
@@ -524,6 +545,8 @@ export const CommandDeskScreen: React.FC = () => {
 
   const handleNext = () => {
     audioEngine.playSfx('next');
+    setSkillCooldowns((prev) => tickSkillCooldowns(prev));
+    setSkillUsedThisTurn(false);
     if (playerHp <= 0 && isRoguelite) {
       completeMission(false);
       return;
@@ -547,7 +570,11 @@ export const CommandDeskScreen: React.FC = () => {
       studentId: user.studentId,
       results: results.map((r) => ({ qId: r.qId, isCorrect: r.isCorrect, doubleScore: r.doubleScore })),
       missionType: mode === 'vocab' ? 'vocab_basic' : mode,
-      resonance: { coinMult: activeLaunch?.coinBonusMult || 1.0, expMult: isBossMission ? 1.25 : 1.0 },
+      resonance: {
+        coinMult: activeLaunch?.coinBonusMult || 1.0,
+        expMult: isBossMission ? 1.25 : 1.0,
+        isDailyShift: Boolean(activeLaunch?.isDailyShift),
+      },
       isGuest: Boolean(user.isGuest),
     });
 
@@ -565,6 +592,13 @@ export const CommandDeskScreen: React.FC = () => {
       });
     } else {
       updateCoinsAndExp(totalEarnedCoins, totalEarnedExp);
+    }
+
+    if (submitRes.updatedUser) {
+      applyServerUserSnapshot(submitRes.updatedUser);
+    }
+    if (!user.isGuest) {
+      void refreshAllData();
     }
 
     const unlocked = recordMissionCompletion({
@@ -842,13 +876,12 @@ export const CommandDeskScreen: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => {
-                      if (item.audioUrl) {
-                        audioEngine.playDirectUrl(item.audioUrl, 0.96, undefined, () =>
-                          audioEngine.playTtsOrFallback(item.Vocabulary || '', undefined, 0.92, 'Female', Boolean(user?.isGuest))
-                        );
-                      } else {
-                        audioEngine.playTtsOrFallback(item.Vocabulary || '', undefined, 0.92, 'Female', Boolean(user?.isGuest));
-                      }
+                      audioEngine.playSpeechSmart(item.Vocabulary || '', {
+                        directUrl: item.audioUrl,
+                        isWord: true,
+                        rate: 0.96,
+                        gender: 'Female',
+                      });
                     }}
                     className="p-2 border border-cyan-500/40 bg-cyan-500/15 text-cyan-500 shrink-0"
                   >
@@ -936,7 +969,8 @@ export const CommandDeskScreen: React.FC = () => {
             <div className="absolute right-1.5 top-1.5 bottom-1.5 z-20 flex flex-col justify-center gap-1">
               {battleSquad.slice(0, 4).map((op) => {
                 const sp = squadSp[op.cardId] || 0;
-                const ready = sp >= op.chargeCost;
+                const cd = skillCooldowns[op.cardId] || 0;
+                const ready = cd <= 0 && !skillUsedThisTurn && sp >= op.chargeCost;
                 const skin = progress.operatorTrust[op.cardId]?.equippedSkin || 'DEFAULT';
                 return (
                   <button
@@ -944,12 +978,16 @@ export const CommandDeskScreen: React.FC = () => {
                     type="button"
                     onClick={() => castOperatorSkill(op)}
                     className={`relative w-11 h-9 overflow-hidden border transition ${
-                      ready ? 'border-amber-400 shadow-[0_0_14px_rgba(241,196,15,0.9)] -translate-x-1' : 'border-white/20 opacity-85'
+                      ready
+                        ? 'border-amber-400 shadow-[0_0_14px_rgba(241,196,15,0.9)] -translate-x-1'
+                        : cd > 0
+                        ? 'border-slate-700 opacity-50 grayscale'
+                        : 'border-white/20 opacity-85'
                     }`}
                   >
                     <img src={getOperatorDisplayUrl(op, skin)} alt={op.nameZh} className="w-full h-full object-cover object-top" />
                     <div className="absolute inset-x-0 bottom-0 bg-black/80 font-tech text-[8px] text-center text-amber-300">
-                      {ready ? '⚡CAST' : `${sp}/${op.chargeCost}`}
+                      {cd > 0 ? `CD ${cd}` : ready ? '⚡CAST' : `${sp}/${op.chargeCost}`}
                     </div>
                   </button>
                 );
@@ -1340,13 +1378,12 @@ export const CommandDeskScreen: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => {
-                      if (currentQ.audioUrl && mode === 'vocab') {
-                        audioEngine.playDirectUrl(currentQ.audioUrl, 0.96, undefined, () =>
-                          audioEngine.playTtsOrFallback(parsedQ.targetAnswer, undefined, 0.9, 'Female', Boolean(user?.isGuest))
-                        );
-                      } else {
-                        audioEngine.playTtsOrFallback(parsedQ.targetAnswer, undefined, 0.9, 'Female', Boolean(user?.isGuest));
-                      }
+                      audioEngine.playSpeechSmart(parsedQ.targetAnswer, {
+                        directUrl: mode === 'vocab' ? currentQ.audioUrl : undefined,
+                        isWord: mode === 'vocab',
+                        rate: 0.94,
+                        gender: 'Female',
+                      });
                     }}
                     className="border border-current px-2 py-0.5 text-[11px] font-bold flex items-center gap-1"
                   >
@@ -1370,7 +1407,10 @@ export const CommandDeskScreen: React.FC = () => {
                       <div
                         key={li}
                         onClick={() =>
-                          audioEngine.playWebSpeech(l.text_en, 0.92, l.role.toLowerCase().includes('f') ? 'Female' : 'Male')
+                          audioEngine.playSpeechSmart(l.text_en, {
+                            rate: 0.94,
+                            gender: l.role.toLowerCase().includes('f') ? 'Female' : 'Male',
+                          })
                         }
                         className="cursor-pointer hover:underline py-0.5"
                       >

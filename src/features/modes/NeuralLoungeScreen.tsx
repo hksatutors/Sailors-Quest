@@ -38,7 +38,9 @@ import { getFullModePack } from '../../config/episodesData';
 import {
   computeSquadBuffs,
   getActiveBattleSquad,
+  getSkillCooldownTurns,
   resolveOperatorKit,
+  tickSkillCooldowns,
   type ActiveSkillMeta,
 } from '../../config/operatorSkills';
 import { useGameStore } from '../../stores/useGameStore';
@@ -68,6 +70,8 @@ export const NeuralLoungeScreen: React.FC = () => {
     recordMissionCompletion,
     recordEnemyKill,
     updateCoinsAndExp,
+    applyServerUserSnapshot,
+    refreshAllData,
   } = useGameStore();
 
   const effectiveLevel = activeLaunch?.sector?.levelGroup || levelGroup || 'JS';
@@ -129,6 +133,8 @@ export const NeuralLoungeScreen: React.FC = () => {
     });
     return init;
   });
+  const [skillCooldowns, setSkillCooldowns] = useState<Record<string, number>>({});
+  const [skillUsedThisTurn, setSkillUsedThisTurn] = useState(false);
   const [overdriveNext, setOverdriveNext] = useState(false);
   const [freeSubThisOrder, setFreeSubThisOrder] = useState(false);
   const [skillIntel, setSkillIntel] = useState<string | null>(null);
@@ -245,7 +251,7 @@ export const NeuralLoungeScreen: React.FC = () => {
         const next: Record<string, number> = { ...prev };
         squad.forEach((op) => {
           const kit = resolveOperatorKit(op);
-          if (kit.active) {
+          if (kit.active && (skillCooldowns[op.cardId] || 0) <= 0) {
             next[op.cardId] = Math.min(kit.effectiveCost, (next[op.cardId] || 0) + 1 + bonusSp);
           }
         });
@@ -309,6 +315,8 @@ export const NeuralLoungeScreen: React.FC = () => {
     setOutcome(null);
     setFreeSubThisOrder(false);
     setSkillIntel(null);
+    setSkillCooldowns((prev) => tickSkillCooldowns(prev));
+    setSkillUsedThisTurn(false);
 
     if (idx + 1 < orders.length) {
       setIdx((i) => i + 1);
@@ -319,16 +327,20 @@ export const NeuralLoungeScreen: React.FC = () => {
     }
   };
 
-  // ⚡ 施放幹員主動技（深夜調配室專用實戰效果！）
+  // ⚡ 施放幹員主動技（具冷卻 CD ＋ 每位客人限 1 招，防無腦連放！）
   const handleCastOperatorSkill = (op: Operator, skill: ActiveSkillMeta) => {
-    if (!currentOrder || outcome) return;
+    if (!currentOrder || outcome || skillUsedThisTurn) return;
+    if ((skillCooldowns[op.cardId] || 0) > 0) return;
     const kit = resolveOperatorKit(op);
     const cost = kit.effectiveCost || 2;
     if ((squadSp[op.cardId] || 0) < cost) return;
 
+    const cdTurns = getSkillCooldownTurns(skill);
     haptics.critical();
     audioEngine.playSfx('skill_cast');
     setSquadSp((prev) => ({ ...prev, [op.cardId]: Math.max(0, (prev[op.cardId] || 0) - cost) }));
+    setSkillCooldowns((prev) => ({ ...prev, [op.cardId]: cdTurns }));
+    setSkillUsedThisTurn(true);
 
     let effectLog = skill.descZh;
     if (skill.kind === 'SNIPE_SOLVE') {
@@ -399,10 +411,22 @@ export const NeuralLoungeScreen: React.FC = () => {
           studentId: user.studentId,
           results: attemptResultsRef.current,
           missionType: 'listening',
-          resonance: { expMult, coinMult: activeLaunch?.coinBonusMult || 1 },
+          resonance: {
+            expMult,
+            coinMult: activeLaunch?.coinBonusMult || 1,
+            isDailyShift: Boolean(activeLaunch?.isDailyShift),
+          },
           isGuest: false,
         })
-        .catch(() => {});
+        .then((res) => {
+          if (res?.updatedUser) applyServerUserSnapshot(res.updatedUser);
+          void refreshAllData();
+        })
+        .catch(() => {
+          void refreshAllData();
+        });
+    } else if (user && !user.isGuest) {
+      void refreshAllData();
     }
     setEarnedCoins(finalCoins);
     setEarnedExp(finalExp);
@@ -425,6 +449,8 @@ export const NeuralLoungeScreen: React.FC = () => {
       resetSp[op.cardId] = squadBuffs.startSp;
     });
     setSquadSp(resetSp);
+    setSkillCooldowns({});
+    setSkillUsedThisTurn(false);
     setOverdriveNext(false);
     setFreeSubThisOrder(false);
     setSkillIntel(null);
@@ -548,6 +574,8 @@ export const NeuralLoungeScreen: React.FC = () => {
         <SquadSkillBar
           squad={squad}
           squadSp={squadSp}
+          skillCooldowns={skillCooldowns}
+          skillUsedThisTurn={skillUsedThisTurn}
           buffs={squadBuffs}
           shields={shields}
           overdriveNext={overdriveNext}
@@ -937,7 +965,7 @@ export const NeuralLoungeScreen: React.FC = () => {
               </div>
             )}
 
-            {!isRoguelite && (
+            {!isRoguelite && !activeLaunch?.isDailyShift && (
               <button
                 onClick={triggerChainNext}
                 className="clip-chamfer-sm w-full bg-gradient-to-r from-amber-400 to-orange-400 py-3 font-display text-xs font-black text-slate-950 tracking-wider shadow-[0_0_20px_rgba(251,191,36,0.35)]"

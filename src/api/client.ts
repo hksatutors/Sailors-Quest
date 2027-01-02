@@ -87,8 +87,16 @@ export interface AdminReportItem {
   status: string;
 }
 
+export type AudioAuditSheetName =
+  | 'Lounge_Orders'
+  | 'Weekly_Cases'
+  | 'Vocab_Pool'
+  | 'Radio_Ops'
+  | 'Gate_Reports'
+  | 'Listening_Pool';
+
 export interface ListeningAudioSheetSummary {
-  sheetName: 'Lounge_Orders' | 'Listening_Pool' | 'Weekly_Cases';
+  sheetName: AudioAuditSheetName;
   displayName: string;
   total: number;
   r2Ok: number;
@@ -97,7 +105,7 @@ export interface ListeningAudioSheetSummary {
 }
 
 export interface ListeningAudioMissingItem {
-  sheetName: 'Lounge_Orders' | 'Listening_Pool' | 'Weekly_Cases';
+  sheetName: AudioAuditSheetName;
   rowIndex: number;
   id: string;
   level: string;
@@ -119,7 +127,7 @@ export interface ListeningAudioAuditResult {
 }
 
 export interface DemoAudioLevelSummary {
-  level: 'SP' | 'JS' | 'HS';
+  level: 'SP' | 'JS' | 'HS' | 'SYS';
   total: number;
   exists: number;
   missing: number;
@@ -127,8 +135,8 @@ export interface DemoAudioLevelSummary {
 
 export interface DemoAudioItem {
   key: string;
-  level: 'SP' | 'JS' | 'HS';
-  category: 'ONBOARD' | 'VOCAB' | 'RADIO' | 'LOUNGE' | 'CASE';
+  level: 'SP' | 'JS' | 'HS' | 'SYS';
+  category: 'ONBOARD' | 'VOCAB' | 'RADIO' | 'LOUNGE' | 'CASE' | 'IDIOM' | 'BOSS';
   label: string;
   exists: boolean;
   httpCode: number;
@@ -203,6 +211,18 @@ export const apiClient = {
       pin,
       mood,
     });
+  },
+
+  async fetchPlayerProfile(studentId: string, isGuest = false) {
+    if (isGuest || !studentId) return { success: false as const, data: undefined as UserData | undefined };
+    try {
+      return await postGas<{ success: boolean; data?: UserData; message?: string }>({
+        action: 'fetchPlayerProfile',
+        studentId,
+      });
+    } catch {
+      return { success: false as const, data: undefined as UserData | undefined };
+    }
   },
 
   async fetchOperatorPool(_isGuest = false): Promise<Operator[]> {
@@ -411,28 +431,32 @@ export const apiClient = {
     studentId: string;
     results: Array<{ qId: string; isCorrect: boolean; doubleScore?: boolean }>;
     missionType: string;
-    resonance?: { coinMult?: number; expMult?: number; comboCap?: number };
+    resonance?: { coinMult?: number; expMult?: number; comboCap?: number; isDailyShift?: boolean };
     isGuest?: boolean;
   }) {
     if (params.isGuest) {
       const correct = params.results.filter((r) => r.isCorrect).length;
       return {
         success: true,
+        alreadyCompletedDailyShift: false,
         earnedCoins: correct * 20,
         earnedExp: correct * 60,
         accuracy: Math.round((correct / Math.max(1, params.results.length)) * 100),
         maxCombo: correct,
         rankUp: false,
+        updatedUser: undefined as Partial<UserData> | undefined,
       };
     }
     return postGas<{
       success: boolean;
+      alreadyCompletedDailyShift?: boolean;
       earnedCoins?: number;
       earnedExp?: number;
       accuracy?: number;
       maxCombo?: number;
       rankUp?: boolean;
       newRankName?: string;
+      updatedUser?: Partial<UserData>;
     }>({
       action: 'submitMissionResults',
       studentId: params.studentId,
@@ -1131,7 +1155,7 @@ export const apiClient = {
 
   async adminBackfillListeningAudio(
     adminPin: string,
-    sheetName: 'ALL' | 'Lounge_Orders' | 'Listening_Pool' | 'Weekly_Cases' = 'ALL',
+    sheetName: 'ALL' | AudioAuditSheetName = 'ALL',
     maxCount = 5
   ) {
     return postGas<{
@@ -1158,7 +1182,7 @@ export const apiClient = {
 
   async adminGenerateDemoAudio(
     adminPin: string,
-    scope: 'ALL' | 'SP' | 'JS' | 'HS' = 'ALL',
+    scope: 'ALL' | 'SP' | 'JS' | 'HS' | 'SYS' = 'ALL',
     maxCount = 5
   ) {
     return postGas<{

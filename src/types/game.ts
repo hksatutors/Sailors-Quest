@@ -27,6 +27,8 @@ export interface UserData {
   weeklyMissions: number;
   mood: MoodOption;
   tutorialCompleted?: boolean;
+  dailyShiftDate?: string;
+  dailyShiftDoneToday?: boolean;
   levelData?: RankInfo;
   isGuest?: boolean;
 }
@@ -248,6 +250,7 @@ export interface PlayerProgress {
     streak: number;
     freezeMonth: string;
     freezeRemaining: number;
+    dailyShiftDate?: string;
   };
 }
 

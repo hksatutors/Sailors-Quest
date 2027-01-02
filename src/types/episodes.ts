@@ -62,6 +62,7 @@ export interface GateVisitorCase {
   agentLineEn: string;
   caughtReactionEn: string; // 揭穿時的驚慌台詞
   approvedReactionEn: string; // 放行時的回應台詞
+  audioUrl?: string;
 }
 
 export interface GateEpisode {
@@ -149,6 +150,7 @@ export interface SuspectTestimonyLine {
   speaker: string;
   textEn: string;
   textZh: string;
+  audioUrl?: string;
   isContradiction?: boolean;
   requiredEvidenceWord?: string;
   objectionBreakZh?: string;

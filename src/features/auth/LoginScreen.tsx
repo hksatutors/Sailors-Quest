@@ -3,16 +3,16 @@ import { motion } from 'framer-motion';
 import { ArrowRight, Gift, KeyRound, RefreshCw, ShieldCheck, Terminal, User, Volume2 } from 'lucide-react';
 import { audioEngine } from '../../audio/audioEngine';
 import { PATCH_VERSION } from '../../components/UpdateNoticeModal';
-import { MEDIA_ASSETS, NAVIGATORS } from '../../config/assets';
+import { MEDIA_ASSETS, NAVIGATORS, R2_BASE } from '../../config/assets';
 import { useGameStore } from '../../stores/useGameStore';
 import type { MoodOption } from '../../types/game';
 
 const DAILY_IDIOMS = [
-  { en: 'Bite the bullet', zh: '硬著頭皮上；勇敢面對困難', ex: 'I had to bite the bullet and finish the grammar blueprint.' },
-  { en: 'Hit the nail on the head', zh: '一針見血；完全講中重點', ex: 'Your analysis of the root word hit the nail on the head!' },
-  { en: 'A blessing in disguise', zh: '塞翁失馬；因禍得福', ex: 'Defeating a Nemesis wrong answer is a blessing in disguise.' },
-  { en: 'Go the extra mile', zh: '加倍努力；多走一步', ex: 'Captains who go the extra mile unlock rare operator skins.' },
-  { en: 'Keep your chin up', zh: '別灰心；保持樂觀', ex: 'Keep your chin up! Three minutes a day builds real mastery.' },
+  { id: 'IDIOM_01', en: 'Bite the bullet', zh: '硬著頭皮上；勇敢面對困難', ex: 'I had to bite the bullet and finish the grammar blueprint.' },
+  { id: 'IDIOM_02', en: 'Hit the nail on the head', zh: '一針見血；完全講中重點', ex: 'Your analysis of the root word hit the nail on the head!' },
+  { id: 'IDIOM_03', en: 'A blessing in disguise', zh: '塞翁失馬；因禍得福', ex: 'Defeating a Nemesis wrong answer is a blessing in disguise.' },
+  { id: 'IDIOM_04', en: 'Go the extra mile', zh: '加倍努力；多走一步', ex: 'Captains who go the extra mile unlock rare operator skins.' },
+  { id: 'IDIOM_05', en: 'Keep your chin up', zh: '別灰心；保持樂觀', ex: 'Keep your chin up! Three minutes a day builds real mastery.' },
 ];
 
 export const LoginScreen: React.FC = () => {
@@ -214,9 +214,16 @@ export const LoginScreen: React.FC = () => {
           <div className="flex gap-1 shrink-0">
             <button
               type="button"
-              onClick={() => audioEngine.playWebSpeech(`${idiom.en}. ${idiom.ex}`, 0.92, 'Female')}
+              onClick={() =>
+                audioEngine.playSpeechSmart(`${idiom.en}. ${idiom.ex}`, {
+                  directUrl: `${R2_BASE}/Questions/Audio/${idiom.id}.mp3`,
+                  cacheKeyOverride: `Questions/Audio/${idiom.id}.mp3`,
+                  rate: 0.96,
+                  gender: 'Female',
+                })
+              }
               className="p-1.5 border border-cyan-500/40 text-cyan-300 hover:bg-cyan-500/20"
-              title="試聽發音"
+              title="試聽 ElevenLabs 發音"
             >
               <Volume2 className="w-3.5 h-3.5" />
             </button>

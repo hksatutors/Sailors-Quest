@@ -357,16 +357,20 @@ export const GoldenOnboarding: React.FC = () => {
 
   const playRadioDemoAudio = () => {
     haptics.tap();
-    audioEngine.playDirectUrl(pack.radio.audioUrl, effectiveLevel === 'SP' ? 0.94 : 1.0, undefined, () => {
-      audioEngine.playWebSpeech(pack.radio.speechLine, 0.94, 'Female');
+    audioEngine.playSpeechSmart(pack.radio.speechLine, {
+      directUrl: pack.radio.audioUrl,
+      rate: effectiveLevel === 'SP' ? 0.94 : 1.0,
+      gender: 'Female',
     });
   };
 
   const playLoungeDemoAudio = () => {
     haptics.tap();
     setLoungeListened(true);
-    audioEngine.playDirectUrl(pack.lounge.audioUrl, effectiveLevel === 'SP' ? 0.94 : 1.0, undefined, () => {
-      audioEngine.playWebSpeech(pack.lounge.spokenScript, effectiveLevel === 'SP' ? 0.9 : 0.96, 'Female');
+    audioEngine.playSpeechSmart(pack.lounge.spokenScript, {
+      directUrl: pack.lounge.audioUrl,
+      rate: effectiveLevel === 'SP' ? 0.94 : 1.0,
+      gender: 'Female',
     });
   };
 
